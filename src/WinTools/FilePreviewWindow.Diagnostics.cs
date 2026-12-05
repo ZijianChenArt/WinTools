@@ -42,7 +42,7 @@ public sealed partial class FilePreviewWindow
             await CaptureRasterChecksAsync(root);
             await CaptureVirtualPdfChecksAsync(root);
             foreach (var name in new[] { "sample.md", "sample.txt", "empty.txt", "sample.zip", "small.zip", "empty.zip", "sample-folder",
-                "data.csv", "book.xlsx", "data.json", "broken.json", "large.json", "sample.docx", "slides.pptx", "sample.doc", "slides.ppt", "sample.html", "sample.obj", "textured.obj", "sample.fbx", "ascii.fbx", "complex.fbx", "broken.fbx", "sample.pdf", "sample.svg", "tiny.png", "sample.blend", "sample.wav", "sample.mp4", "portrait.mp4" })
+                "data.csv", "book.xlsx", "data.json", "broken.json", "large.json", "sample.docx", "slides.pptx", "sample.doc", "slides.ppt", "sample.html", "sample.obj", "textured.obj", "sample.fbx", "ascii.fbx", "complex.fbx", "broken.fbx", "sample.pdf", "sample.ai", "sample.psd", "sample.svg", "tiny.png", "sample.blend", "sample.wav", "sample.mp4", "portrait.mp4" })
             {
                 var path = Path.Combine(root, name);
                 if (!File.Exists(path) && !Directory.Exists(path)) continue;
@@ -68,7 +68,7 @@ public sealed partial class FilePreviewWindow
                 var loadMs = loadingClock.Elapsed.TotalMilliseconds;
                 while (loadingClock.Elapsed.TotalSeconds < 12 && FallbackPanel.Visibility != Visibility.Visible
                     && ((name.EndsWith(".html") && HtmlView.Visibility != Visibility.Visible)
-                        || (name.EndsWith(".pdf") && !_pdfRenderedPages.Contains(0))
+                        || ((name.EndsWith(".pdf") || name.EndsWith(".ai")) && !_pdfRenderedPages.Contains(0))
                         || (name.EndsWith(".png") && _contentSize == null)
                         || (name.EndsWith(".mp4") && !_mediaReady)))
                     await Task.Delay(10);

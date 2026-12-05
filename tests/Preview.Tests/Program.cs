@@ -4,6 +4,28 @@ using System.Text.Json;
 using WinTools.Services;
 
 void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+// PSD header, a one-byte resource with even padding, and the thumbnail resource (1036).
+using (var psd = new MemoryStream(Convert.FromHexString(
+    "3842505300010000000000000000000000000000000000000000" +
+    "000000000000003C3842494D00010178000000012A00" +
+    "3842494D040C00000000002100000001000000000000000000000000000000000000000500180001FFD8FFFFD900")))
+{
+    Require(DesignPreviewReader.ReadPsdThumbnail(psd, default)?.SequenceEqual(Convert.FromHexString("FFD8FFFFD9")) == true,
+        "PSD thumbnail after a padded image resource was not found");
+    using var truncated = new MemoryStream(psd.ToArray()[..^1]);
+    Require(DesignPreviewReader.ReadPsdThumbnail(truncated, default) == null, "Truncated PSD image resource was accepted");
+    try
+    {
+        psd.Position = 0;
+        DesignPreviewReader.ReadPsdThumbnail(psd, new CancellationToken(canceled: true));
+        throw new Exception("Canceled PSD read was not stopped");
+    }
+    catch (OperationCanceledException) { }
+}
+using (var ai = new MemoryStream("%PDF-1.7\n"u8.ToArray()))
+    Require(DesignPreviewReader.HasPdfHeader(ai), "PDF-based Illustrator header was not recognized");
+using (var eps = new MemoryStream("%!PS-Adobe-3.0"u8.ToArray()))
+    Require(!DesignPreviewReader.HasPdfHeader(eps), "PostScript was mistaken for PDF");
 var csv = PreviewDataReader.ParseDelimited("name,note\r\nalpha,\"one\r\ntwo,\"\"quoted\"\"\"\r\nbeta,\r\n", ',');
 Require(csv.Rows.Count == 3 && csv.Rows[1][1] == "one\r\ntwo,\"quoted\"" && csv.Rows[2][1] == "", "Quoted CSV records or trailing empty cells lost");
 var incomplete = PreviewDataReader.ParseDelimited("a,b\n\"unfinished", ',', true);

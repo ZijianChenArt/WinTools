@@ -71,7 +71,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     /// </summary>
     private static readonly HashSet<string> UnsupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".ai", ".psd", ".psb", ".eps", ".indd", ".idml", ".ae", ".aep", ".prproj", ".blend", ".max", ".3ds",
+        ".psb", ".eps", ".indd", ".idml", ".ae", ".aep", ".prproj", ".blend", ".max", ".3ds",
         ".dwg", ".dxf", ".skp", ".sketch", ".fig", ".xd",
         ".exe", ".dll", ".msi", ".sys", ".bin", ".dat", ".db", ".sqlite", ".pyc", ".class", ".o", ".so",
         ".rar", ".7z", ".tar", ".gz", ".xz", ".cab", ".iso", ".dmg", ".apk",
@@ -647,8 +647,8 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     {
         var extension = Path.GetExtension(path);
         if (extension.Equals(".fbx", StringComparison.OrdinalIgnoreCase) || extension.Equals(".obj", StringComparison.OrdinalIgnoreCase)) return Kind.Model;
-        if (ImageExtensions.Contains(extension)) return Kind.Image;
-        if (string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase)) return Kind.Pdf;
+        if (ImageExtensions.Contains(extension) || extension.Equals(".psd", StringComparison.OrdinalIgnoreCase)) return Kind.Image;
+        if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase) || extension.Equals(".ai", StringComparison.OrdinalIgnoreCase)) return Kind.Pdf;
         if (HtmlExtensions.Contains(extension)) return Kind.Html;
         if (OfficePreviewRenderer.IsSupported(path)) return Kind.OfficeDocument;
         if (string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase)) return Kind.OfficeText;
@@ -698,6 +698,11 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                     break;
 
                 case Kind.Image:
+                    if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await LoadPsdPreviewAsync(path, token, _contentCancellation.Token);
+                        break;
+                    }
                     if (path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
                     {
                         await LoadSvgAsync(path, token);
@@ -707,7 +712,10 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                     break;
 
                 case Kind.Pdf:
-                    await LoadPdfAsync(path, token);
+                    if (path.EndsWith(".ai", StringComparison.OrdinalIgnoreCase))
+                        await LoadIllustratorPreviewAsync(path, token, _contentCancellation.Token);
+                    else
+                        await LoadPdfAsync(path, token);
                     break;
 
                 case Kind.Html:

@@ -11,6 +11,11 @@ namespace WinTools;
 /// </summary>
 public static class DesktopZoneMatcher
 {
+    private static readonly Dictionary<string, HashSet<string>> DefaultKeywords = DesktopZone.CreateDefaults()
+        .ToDictionary(zone => zone.Name,
+            zone => new HashSet<string>(zone.Keywords, StringComparer.OrdinalIgnoreCase),
+            StringComparer.OrdinalIgnoreCase);
+
     private static readonly HashSet<string> ArchiveExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".cab"
@@ -68,7 +73,13 @@ public static class DesktopZoneMatcher
             }
         }
 
-        // 其次：名称关键词。软件分类优先于通用 .lnk/.url 扩展名。
+        var appZone = extension is ".lnk" or ".url" or ".exe" or ".appref-ms"
+            ? DesktopAppCatalog.FindZone(Path.GetFileNameWithoutExtension(displayName))
+            : null;
+        var appZoneIndex = appZone == null ? -1 : zones.FindIndex(zone =>
+            string.Equals(zone.Name, appZone, StringComparison.OrdinalIgnoreCase));
+
+        // 用户关键词优先。精确软件名可以盖过默认的宽泛词，例如「微信读书」里的「微信」。
         for (var i = 0; i < zones.Count; i++)
         {
             var keywords = zones[i].Keywords;
@@ -79,7 +90,12 @@ public static class DesktopZoneMatcher
                 if (string.IsNullOrEmpty(kw)) continue;
                 if (!kw.StartsWith('.') && !IsFolderKeyword(kw)
                     && displayName.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (appZoneIndex >= 0 && DefaultKeywords.TryGetValue(zones[i].Name, out var defaults)
+                        && defaults.Contains(kw))
+                        continue;
                     return i;
+                }
             }
         }
 
@@ -93,6 +109,8 @@ public static class DesktopZoneMatcher
                     return i;
             }
         }
+
+        if (appZoneIndex >= 0) return appZoneIndex;
 
         // 最后匹配文件夹和扩展名等通用规则。
         for (var i = 0; i < zones.Count; i++)

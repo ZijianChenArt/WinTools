@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using WinTools;
 using WinTools.Services;
 
 static void Check(bool condition, string description)
@@ -66,3 +67,34 @@ Check(tall[0].Height == 360 && tall[0].Y == 20, "A card taller than the screen m
 var right = DesktopCardLayout.Fit(0, 0, 340, 540, 20, 20, three, false);
 Check(right[0].X == 232 && right[1].X == 124 && right[2].X == 16, "Right-aligned layout must also shrink gap");
 Console.WriteLine("Desktop/library layout and Fit checks passed.");
+
+var zones = DesktopZone.CreateDefaults();
+string Match(string name, bool directory = false)
+    => zones[DesktopZoneMatcher.Match(name, name, directory, zones)].Name;
+
+foreach (var (name, expected) in new[]
+{
+    ("Krita 5.2.9 (64-bit) - 快捷方式.lnk", "设计与创作"),
+    ("Fusion 360.lnk", "三维与引擎"),
+    ("Zotero.exe", "办公与沟通"),
+    ("QQ.lnk", "办公与沟通"),
+    ("QQ音乐.lnk", "影音与娱乐"),
+    ("微信读书.url", "影音与娱乐"),
+    ("DBeaver.lnk", "开发与 AI"),
+    ("LocalSend.lnk", "网络与远程"),
+    ("PowerToys.lnk", "其他"),
+    ("Battle.net.lnk", "游戏"),
+    ("Unknown Tool.lnk", "其他"),
+    ("Zotero.pdf", "文件夹与文件"),
+    ("Krita.zip", "文件夹与文件")
+})
+    Check(Match(name) == expected, "Unexpected software classification: " + name);
+
+Check(Match("Zotero", directory: true) == "文件夹与文件", "Software alias matched a folder");
+zones[0].Keywords.Add("Zotero");
+Check(Match("Zotero.lnk") == "文件夹与文件", "Custom keywords must precede the software catalog");
+zones[2].Items.Add("Zotero");
+Check(Match("Zotero.lnk") == "三维与引擎", "Pinned items must take precedence");
+zones.RemoveAll(zone => zone.Name == "开发与 AI");
+Check(Match("DBeaver.lnk") == "其他", "An absent app category should use the normal fallback");
+Console.WriteLine("Desktop software catalog and match priority checks passed.");

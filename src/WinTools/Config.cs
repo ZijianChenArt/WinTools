@@ -49,6 +49,25 @@ public class ImeRuleEntry
 /// <summary>桌面分区：分区名称 + 匹配关键词列表。</summary>
 public class DesktopZone
 {
+    private static readonly string[] DevelopmentAiKeywords =
+        ["Antigravity", "谷歌反重力", "Codex", "OpenCode", "Kiro", "MiniMax Agent", "Google AI Studio", "NotebookLM", "Gemini Notebook"];
+    private static readonly string[] CreativeAiKeywords =
+        ["ComfyUI", "Comfy Desktop", "Adobe Firefly", "Google Flow", "海螺 AI", "海螺AI", "Hailuo AI", "HailuoAI"];
+
+    internal static void AddAiKeywords(List<DesktopZone> zones)
+    {
+        var assigned = new HashSet<string>(zones.SelectMany(zone => zone.Keywords ?? []), StringComparer.OrdinalIgnoreCase);
+        AddToZone("开发与 AI", DevelopmentAiKeywords);
+        AddToZone("设计与创作", CreativeAiKeywords);
+
+        void AddToZone(string name, string[] additions)
+        {
+            var zone = zones.FirstOrDefault(zone => string.Equals(zone.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (zone == null) return;
+            foreach (var keyword in additions)
+                if (assigned.Add(keyword)) (zone.Keywords ??= []).Add(keyword);
+        }
+    }
     [JsonPropertyName("name")]
     public string Name { get; set; } = "";
 
@@ -110,15 +129,16 @@ public class DesktopZone
     ///     "功能与娱乐" 改名为 "影音与娱乐"（关键词是浏览器/网盘/音乐/媒体文件，影音更精确）；
     ///     "网络" 改名为 "网络与远程"（主要内容是 VPN 和远程桌面）。
     /// v8: "开发与效率"改名为"开发与 AI"，并补齐常见 AI 软件关键词。
+    /// v9: 向开发和创作分区增补 AI 应用名称。
     /// 9 个分区。
     /// </remarks>
     public static List<DesktopZone> CreateDefaults() => new()
     {
         new DesktopZone { Name = "文件夹与文件", Keywords = new() { "此电脑", "这台电脑", "我的电脑", "计算机", "回收站", "网络", "控制面板", "This PC", "Computer", "Recycle Bin", "Network", "Control Panel", "文件夹", "DeskBox Files", "编程", "Programming", "Projects", "源码", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".pdf", ".txt", ".md", ".rtf", ".csv", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".svg", ".ico", ".heic", ".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".cab" } },
-        new DesktopZone { Name = "设计与创作", Keywords = new() { "Adobe", "Premiere", "After Effects", "Photoshop", "Illustrator", "InDesign", "Lightroom", "Media Encoder", "Audition", "Animate", "Acrobat", "DaVinci Resolve", "达芬奇", "剪映", "CapCut", "Final Cut", "VEGAS", "Avid Media Composer", "Nuke", "Fusion", "OBS Studio", "Topaz Video", "Video2X", "Particle Illusion", "格式工厂", "小丸工具箱", "Figma", "CorelDRAW", "Affinity", "Eagle" } },
+        new DesktopZone { Name = "设计与创作", Keywords = ["Adobe", "Premiere", "After Effects", "Photoshop", "Illustrator", "InDesign", "Lightroom", "Media Encoder", "Audition", "Animate", "Acrobat", "DaVinci Resolve", "达芬奇", "剪映", "CapCut", "Final Cut", "VEGAS", "Avid Media Composer", "Nuke", "Fusion", "OBS Studio", "Topaz Video", "Video2X", "Particle Illusion", "格式工厂", "小丸工具箱", "Figma", "CorelDRAW", "Affinity", "Eagle", .. CreativeAiKeywords] },
         new DesktopZone { Name = "三维与引擎", Keywords = new() { "Blender", "铁锅炖启动器", "Cinema 4D", "C4D", "3ds Max", "Maya", "Houdini", "ZBrush", "Substance 3D", "Unreal Engine", "Unity", "Unity Hub", "Rhino", "RizomUV", "KeyShot", "Marvelous Designer", "SketchUp", "TouchDesigner" } },
         new DesktopZone { Name = "办公与沟通", Keywords = new() { "WPS Office", "Microsoft 365", "Microsoft Office", "Word", "Excel", "PowerPoint", "Outlook", "OneNote", "Access", "Publisher", "钉钉", "腾讯会议", "飞书", "微信", "企业微信", "WeChat", "Teams", "Zoom" } },
-        new DesktopZone { Name = "开发与 AI", Keywords = new() { "Cursor", "cursor-pool", "MiniMax Code", "Visual Studio", "Visual Studio Installer", "Git Bash", "Git CMD", "Git GUI", "Python", "IDLE", "DeskBox", "Snipaste", "ChatGPT", "OpenAI", "Claude", "Gemini", "Copilot", "Microsoft Copilot", "GitHub Copilot", "Perplexity", "Poe", "DeepSeek", "Kimi", "豆包", "通义", "Qwen", "腾讯元宝", "文心一言", "Ollama", "LM Studio", "AnythingLLM", "Cherry Studio", "Chatbox", "Monica", "Windsurf", "Trae", "CodeBuddy", "ACE Studio" } },
+        new DesktopZone { Name = "开发与 AI", Keywords = ["Cursor", "cursor-pool", "MiniMax Code", "Visual Studio", "Visual Studio Installer", "Git Bash", "Git CMD", "Git GUI", "Python", "IDLE", "DeskBox", "Snipaste", "ChatGPT", "OpenAI", "Claude", "Gemini", "Copilot", "Microsoft Copilot", "GitHub Copilot", "Perplexity", "Poe", "DeepSeek", "Kimi", "豆包", "通义", "Qwen", "腾讯元宝", "文心一言", "Ollama", "LM Studio", "AnythingLLM", "Cherry Studio", "Chatbox", "Monica", "Windsurf", "Trae", "CodeBuddy", "ACE Studio", .. DevelopmentAiKeywords] },
         new DesktopZone { Name = "影音与娱乐", Keywords = new() { "Google Chrome", "Microsoft Edge", "Chrome", "Edge", "夸克", "网易云音乐", "CloudMusic", "Windows Media Player", "百度网盘", "OneDrive", "PikPak", "极空间", ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma" } },
         new DesktopZone { Name = "网络与远程", Keywords = new() { "星链云", "LetsVPN", "VPN", "ToDesk", "向日葵", "UU远程", "RayLink", "Relink", "Sunshine", "AnyDesk", "TeamViewer", "SDKDNS", "SDK DNS", "DNSPPN", "WinSCP", "root@" } },
         // "其他" 同时承担兜底：原"系统工具类"分区（杂项：火绒、PotPlayer、WinRAR、外设驱动、银行U盾等）
@@ -619,22 +639,27 @@ public static class ConfigService
     ///   v7: 修复——不再清空"其他"分区的 keywords；为 v6 升 v7 的"其他"分区
     ///        补上 v6 默认 keywords（火绒、PotPlayer、WinRAR、外设驱动、银行U盾等）。
     ///   v8: "开发与效率"改名为"开发与 AI"，并统一补齐 AI 软件分类规则。
+    ///   v9: 为现有开发和创作分区增补 AI 软件名称，保留已有关键词与指定图标。
     /// </summary>
     private static void UpgradeDesktopZoneTaxonomy(Config config)
     {
-        const int currentSchema = 8;
+        const int currentSchema = 9;
         if (config.DesktopZoneSchemaVersion >= currentSchema) return;
 
-        if (config.DesktopZoneSchemaVersion < 8)
+        if (config.DesktopZoneSchemaVersion == 8)
         {
-            var oldDevelopmentZone = config.DesktopZones.FirstOrDefault(zone =>
-                string.Equals(zone.Name, "开发与效率", StringComparison.OrdinalIgnoreCase));
-            if (oldDevelopmentZone != null)
-            {
-                // 同步托管目录与 collected.json，避免改名后原分区卡片突然变空。
-                DesktopCollectService.RenameZone("开发与效率", "开发与 AI");
-                oldDevelopmentZone.Name = "开发与 AI";
-            }
+            DesktopZone.AddAiKeywords(config.DesktopZones);
+            config.DesktopZoneSchemaVersion = currentSchema;
+            return;
+        }
+
+        var oldDevelopmentZone = config.DesktopZones.FirstOrDefault(zone =>
+            string.Equals(zone.Name, "开发与效率", StringComparison.OrdinalIgnoreCase));
+        if (oldDevelopmentZone != null)
+        {
+            // 同步托管目录与 collected.json，避免改名后原分区卡片突然变空。
+            DesktopCollectService.RenameZone("开发与效率", "开发与 AI");
+            oldDevelopmentZone.Name = "开发与 AI";
         }
 
         // 包含 v5 及更早的全部历史名字；用于识别"用户没改过分区名"的情况并走整盘重置。

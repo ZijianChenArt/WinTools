@@ -2,8 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/WinTools/Services/DesktopCardLayout.cs" Link="DesktopCardLayout.cs"/>
+    <Compile Include="../../src/WinTools/DesktopAppCatalog.cs" Link="DesktopAppCatalog.cs"/>
+    <Compile Include="../../src/WinTools/DesktopZoneMatcher.cs" Link="DesktopZoneMatcher.cs"/>
   </ItemGroup>
 </Project>
