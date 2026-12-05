@@ -106,8 +106,9 @@ public sealed partial class FilePreviewWindow
     {
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         var scale = CurrentScale();
-        var width = _userSized ? AppWindow.Size.Width : Math.Min(1100 * scale, work.Width * MaxWidthRatio);
-        var height = _userSized ? AppWindow.Size.Height : work.Height * MaxHeightRatio;
+        var limit = PreviewLayoutPolicy.Fit(double.PositiveInfinity, double.PositiveInfinity, work.Width / scale, work.Height / scale);
+        var width = _userSized ? AppWindow.Size.Width : limit.Width * scale;
+        var height = _userSized ? AppWindow.Size.Height : limit.Height * scale;
         var fit = Math.Min(width / raster.Width, height / raster.Height);
         return LimitRasterEdge(raster, raster.LongEdge * fit);
     }

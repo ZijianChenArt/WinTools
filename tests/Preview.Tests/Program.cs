@@ -6,21 +6,62 @@ using WinTools.Services;
 void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
 // PSD header, a one-byte resource with even padding, and the thumbnail resource (1036).
 using (var psd = new MemoryStream(Convert.FromHexString(
-    "3842505300010000000000000000000000000000000000000000" +
+    "384250530001000000000000000300000064000000A000080003" +
     "000000000000003C3842494D00010178000000012A00" +
     "3842494D040C00000000002100000001000000000000000000000000000000000000000500180001FFD8FFFFD900")))
 {
-    Require(DesignPreviewReader.ReadPsdThumbnail(psd, default)?.SequenceEqual(Convert.FromHexString("FFD8FFFFD9")) == true,
+    var info = DesignPreviewReader.ReadPsdInfo(psd, default);
+    Require(info is { Width: 160, Height: 100 } && info.Thumbnail?.SequenceEqual(Convert.FromHexString("FFD8FFFFD9")) == true,
         "PSD thumbnail after a padded image resource was not found");
     using var truncated = new MemoryStream(psd.ToArray()[..^1]);
-    Require(DesignPreviewReader.ReadPsdThumbnail(truncated, default) == null, "Truncated PSD image resource was accepted");
+    Require(DesignPreviewReader.ReadPsdInfo(truncated, default)?.Thumbnail == null, "Truncated PSD image resource was accepted");
     try
     {
         psd.Position = 0;
-        DesignPreviewReader.ReadPsdThumbnail(psd, new CancellationToken(canceled: true));
+        DesignPreviewReader.ReadPsdInfo(psd, new CancellationToken(canceled: true));
         throw new Exception("Canceled PSD read was not stopped");
     }
     catch (OperationCanceledException) { }
+}
+foreach (var (compression, payload) in new[]
+{
+    ("0000", "C80A641E0508"),
+    ("0001", "00030003000301C80A01641E010508"),
+    ("0002", CompressPsdRows("C80A641E0508")),
+    ("0003", CompressPsdRows("C84264BA0503"))
+})
+{
+    using var psd = new MemoryStream(Convert.FromHexString(
+        "3842505300010000000000000003000000010000000200080003" +
+        "000000000000000000000000" + compression + payload));
+    var info = DesignPreviewReader.ReadPsdInfo(psd, default)!;
+    var image = DesignPreviewReader.ReadPsdComposite(psd, info, default);
+    Require(image is { Width: 2, Height: 1 } && image.Pixels.SequenceEqual(Convert.FromHexString("0564C8FF081E0AFF")),
+        "PSD composite channels or compression were decoded incorrectly: " + compression);
+}
+static string CompressPsdRows(string hex)
+{
+    using var output = new MemoryStream();
+    using (var zip = new ZLibStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        zip.Write(Convert.FromHexString(hex));
+    return Convert.ToHexString(output.ToArray());
+}
+using (var psd = new MemoryStream(Convert.FromHexString(
+    "3842505300010000000000000001000000010000000200100001" +
+    "0000000000000000000000000003" + CompressPsdRows("12FF3301"))))
+{
+    var image = DesignPreviewReader.ReadPsdComposite(psd, DesignPreviewReader.ReadPsdInfo(psd, default)!, default);
+    Require(image?.Pixels.SequenceEqual(Convert.FromHexString("121212FF464646FF")) == true,
+        "16-bit PSD prediction or grayscale expansion failed");
+}
+using (var psd = new MemoryStream(Convert.FromHexString(
+    "3842505300010000000000000003000000010000000200080003" +
+    "00000000000000123842494D0421000000000005000000010000" +
+    "000000000000C80A641E0508")))
+{
+    var info = DesignPreviewReader.ReadPsdInfo(psd, default);
+    Require(info is { CompositeOffset: -1 } && DesignPreviewReader.ReadPsdComposite(psd, info, default) == null,
+        "PSD without a real merged image should not replace its thumbnail");
 }
 using (var ai = new MemoryStream("%PDF-1.7\n"u8.ToArray()))
     Require(DesignPreviewReader.HasPdfHeader(ai), "PDF-based Illustrator header was not recognized");
@@ -45,6 +86,11 @@ foreach (var work in new[] { (360d, 240d), (1536d, 824d), (2560d, 1400d) })
     var fit = PreviewLayoutPolicy.Fit(1000, 2000, work.Item1, work.Item2);
     Require(fit.Width > 0 && fit.Height > 0 && fit.Width < work.Item1 && fit.Height < work.Item2, "Preview exceeds work area");
 }
+Require(PreviewLayoutPolicy.FitContent(16, 16, 24, 44, 1536, 824, false) == (600, 400),
+    "Tiny image collapsed the preview window");
+Require(PreviewLayoutPolicy.FitContent(16000, 9000, 24, 44, 3840, 2160, false).Width == 1100 &&
+    PreviewLayoutPolicy.FitContent(9000, 16000, 24, 44, 3840, 2160, true).Height == 760,
+    "Large image or PDF exceeded the shared automatic window bounds");
 Require(PreviewLayoutPolicy.ListHeight(3) < 340 && PreviewLayoutPolicy.ListHeight(2000) < 620, "Small ZIP or long list height wrong");
 // Compare viewport queries against a full-scan oracle across varied page sizes and gaps.
 var random = new Random(2401);

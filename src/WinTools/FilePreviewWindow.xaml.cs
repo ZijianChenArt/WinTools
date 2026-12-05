@@ -38,12 +38,6 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     private const int MaxTextBytes = 256 * 1024;
 
     // 图片、视频、PDF按比例；文本、列表等由Presentation分部按内容测量。所有尺寸均为DIP。
-    private const double MaxWidthRatio = 0.85;
-    private const double MaxHeightRatio = 0.82;
-    private const double PdfMaxWidthRatio = 0.90;
-    private const double PdfMaxHeightRatio = 0.90;
-    private const double MinWidthDip = 380;
-    private const double MinHeightDip = 180;
     private const double DefaultWidthDip = 640;
     private const double DefaultHeightDip = 440;
     private const double WebWidthDip = 1200;
@@ -439,8 +433,9 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
         {
             var scale = CurrentScale();
             var work = GetTargetDisplayArea().WorkArea;
-            var width = (int)Math.Round(DefaultWidthDip * scale);
-            var height = (int)Math.Round(DefaultHeightDip * scale);
+            var size = PreviewLayoutPolicy.Fit(DefaultWidthDip, DefaultHeightDip, work.Width / scale, work.Height / scale);
+            var width = (int)Math.Round(size.Width * scale);
+            var height = (int)Math.Round(size.Height * scale);
             var x = work.X + (work.Width - width) / 2;
             var y = work.Y + (work.Height - height) / 2;
             AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
@@ -465,10 +460,9 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     }
 
     /// <summary>
-    /// 按内容调整窗口大小，窗口中心保持不动（与 QuickLook 一样，小图片就是小窗口）。
-    /// 传入内容尺寸按DIP计算；整体等比适配，large允许放大，计入标题/工具条/播放条，并受当前屏幕工作区限制。
+    /// 按比例估算窗口大小，统一限制过小和过大的尺寸，保持窗口中心。
     /// </summary>
-    private void ApplyWindowSize(double? contentWidth, double? contentHeight, bool large = false)
+    private void ApplyWindowSize(double contentWidth, double contentHeight, bool upscale = false)
     {
         try
         {
@@ -476,32 +470,10 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
             // 用窗口自己所在的显示器，而不是光标所在的：切换文件时窗口不能被挪到别的屏幕上。
             var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             if (_userSized) return;
-            var kind = _currentKind;
-            var isPaged = IsPagedDocumentLayout;
-            var maxWidth = Math.Min(isPaged ? 1300 : 1100, work.Width * (isPaged ? PdfMaxWidthRatio : MaxWidthRatio) / scale);
-            var maxHeight = work.Height * (isPaged ? PdfMaxHeightRatio : MaxHeightRatio) / scale;
-            var chromeHeight = ChromeHeightDip + ToolbarHeight + _frameHeightDip + (kind == Kind.Media ? MediaBarHeightDip : 0);
-
-            double width, height;
-            if (contentWidth is > 0 && contentHeight is > 0)
-            {
-                var fit = Math.Min(large ? double.PositiveInfinity : 1.0, Math.Min(
-                    (maxWidth - ChromeWidthDip - _frameWidthDip) / contentWidth.Value,
-                    Math.Max(1, maxHeight - chromeHeight) / contentHeight.Value));
-                width = contentWidth.Value * fit + ChromeWidthDip + _frameWidthDip;
-                height = contentHeight.Value * fit + chromeHeight;
-            }
-            else
-            {
-                // large：直接占满上限（网页这类需要大版面的内容）；否则用固定的默认尺寸。
-                width = large ? maxWidth : DefaultWidthDip;
-                height = large ? maxHeight : DefaultHeightDip;
-            }
-            // 小屏幕/高缩放时上限可能小于默认最小尺寸，不能让 Clamp 抛异常。
-            width = Math.Clamp(width, Math.Min(MinWidthDip, maxWidth), maxWidth);
-            height = Math.Clamp(height, Math.Min(MinHeightDip, maxHeight), maxHeight);
-
-            SetPreviewBounds(width, height);
+            var chromeHeight = ChromeHeightDip + ToolbarHeight + _frameHeightDip + (_currentKind == Kind.Media ? MediaBarHeightDip : 0);
+            var size = PreviewLayoutPolicy.FitContent(contentWidth, contentHeight, ChromeWidthDip + _frameWidthDip,
+                chromeHeight, work.Width / scale, work.Height / scale, upscale);
+            SetPreviewBounds(size.Width, size.Height);
         }
         catch (Exception ex)
         {
@@ -922,7 +894,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                 _pdfTops.Add(0);
                 _pdfHeights.Add(0);
             }
-            ApplyWindowSize(size.Width, size.Height, large: true);
+            ApplyWindowSize(size.Width, size.Height, upscale: true);
         }
 
         if (_preparingPdf)

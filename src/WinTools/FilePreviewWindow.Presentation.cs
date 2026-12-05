@@ -170,9 +170,7 @@ public sealed partial class FilePreviewWindow
         if (_previewAnimator.IsBusy) { _pendingBounds = (width, height); return; }
         var scale = CurrentScale();
         var work = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
-        var isPdf = IsPagedDocumentLayout;
-        var fit = PreviewLayoutPolicy.Fit(width, height, work.Width / scale, work.Height / scale,
-            isPdf ? PdfMaxWidthRatio : MaxWidthRatio, isPdf ? PdfMaxHeightRatio : MaxHeightRatio);
+        var fit = PreviewLayoutPolicy.Fit(width, height, work.Width / scale, work.Height / scale);
         var pixelWidth = (int)Math.Round(fit.Width * scale);
         var pixelHeight = (int)Math.Round(fit.Height * scale);
         var old = AppWindow.Size;
@@ -270,8 +268,9 @@ public sealed partial class FilePreviewWindow
 
     private void FitImageSurface()
     {
-        if (ImageSurface.Visibility != Visibility.Visible || _contentSize is not { } size || ContentHost.ActualWidth <= 0) return;
-        var fit = Math.Min(1, Math.Min(ContentHost.ActualWidth / size.Width, ContentHost.ActualHeight / size.Height));
+        if (ImageSurface.Visibility != Visibility.Visible || _contentSize is not { } size ||
+            ContentHost.ActualWidth <= 0 || ContentHost.ActualHeight <= 0) return;
+        var fit = Math.Min(ContentHost.ActualWidth / size.Width, ContentHost.ActualHeight / size.Height);
         ImageView.Width = Math.Max(1, size.Width * fit);
         ImageView.Height = Math.Max(1, size.Height * fit);
     }

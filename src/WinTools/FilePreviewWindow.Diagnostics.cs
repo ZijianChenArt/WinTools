@@ -53,6 +53,8 @@ public sealed partial class FilePreviewWindow
                 var loading = LoadCurrentAsync();
                 var waitingText = false;
                 var waitingSpinner = false;
+                double? thumbnailMs = null;
+                SizeInt32? thumbnailBounds = null;
                 if (OfficePreviewRenderer.IsSupported(path))
                 {
                     while (!loading.IsCompleted && TextView.Visibility != Visibility.Visible && FallbackPanel.Visibility != Visibility.Visible)
@@ -62,6 +64,17 @@ public sealed partial class FilePreviewWindow
                         waitingText = TextView.Visibility == Visibility.Visible;
                         waitingSpinner = LoadingRing.IsActive;
                         await CapturePreviewFrameAsync(root, name + "-waiting.png");
+                    }
+                }
+                if (name == "sample.psd")
+                {
+                    while (!loading.IsCompleted && (ImageView.Source is not BitmapImage || _contentSize == null))
+                        await Task.WhenAny(loading, Task.Delay(8));
+                    if (ImageView.Source is BitmapImage && _contentSize != null)
+                    {
+                        thumbnailMs = loadingClock.Elapsed.TotalMilliseconds;
+                        thumbnailBounds = AppWindow.Size;
+                        await CapturePreviewFrameAsync(root, name + "-thumbnail.png");
                     }
                 }
                 await loading;
@@ -112,6 +125,9 @@ public sealed partial class FilePreviewWindow
                     }
                     reports.Add(new { name, width, naturalWidth, naturalHeight, RootWidth = ShellRoot.ActualWidth, RootHeight = ShellRoot.ActualHeight,
                         Status = ViewStatus.Text, Entries = EntryList.Items.Count, Rows = TableRows.Items.Count, loadMs, readyMs,
+                        ThumbnailMs = thumbnailMs, ThumbnailWidth = thumbnailBounds?.Width / CurrentScale(),
+                        ThumbnailHeight = thumbnailBounds?.Height / CurrentScale(),
+                        ContentWidth = _contentSize?.Width, ContentHeight = _contentSize?.Height,
                         PdfPageCount = _pdf?.PageCount, PdfVisible = PdfView.Visibility == Visibility.Visible,
                         PdfSourceMatchesOriginal = _pdfPath == CurrentPath, OriginalPath = CurrentPath,
                         WaitingTextShown = waitingText, WaitingSpinnerActive = waitingSpinner, OfficeRenderer = _officePreviewBackend,
