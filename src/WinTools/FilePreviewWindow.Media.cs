@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using FFmpegInteropX;
@@ -28,8 +29,8 @@ public sealed partial class FilePreviewWindow
     private bool _mediaMuted;
     private bool _mediaReady;
     private bool _autoPlayPending;
-    private FFmpegMediaSource? _mp4Source;
-    private IRandomAccessStream? _mp4Stream;
+    private IDisposable? _ownedMediaSource;
+    private IRandomAccessStream? _mediaStream;
 
     private void InitializeMediaControls()
     {
@@ -41,9 +42,6 @@ public sealed partial class FilePreviewWindow
         SeekSlider.PointerCaptureLost += (_, _) => _seeking = false;
         SeekSlider.PointerCanceled += (_, _) => _seeking = false;
     }
-
-    private void OpenMedia(StorageFile file, int token, string path) =>
-        OpenMedia(MediaSource.CreateFromStorageFile(file), token, path);
 
     private void OpenMedia(IMediaPlaybackSource source, int token, string path)
     {
@@ -67,7 +65,11 @@ public sealed partial class FilePreviewWindow
     {
         _mediaTimer?.Stop();
         var player = _previewPlayer;
+        var source = _ownedMediaSource;
+        var stream = _mediaStream;
         _previewPlayer = null;
+        _ownedMediaSource = null;
+        _mediaStream = null;
         _mediaPath = "";
         _mediaReady = false;
         _autoPlayPending = false;
@@ -79,21 +81,22 @@ public sealed partial class FilePreviewWindow
             player.MediaFailed -= OnMediaFailed;
             try
             {
-                MediaView.SetMediaPlayer(null);
-                player.Source = null;
+                try { MediaView.SetMediaPlayer(null); }
+                finally { player.Source = null; }
             }
             finally { player.Dispose(); }
         }
         finally
         {
-            try { _mp4Source?.Dispose(); }
-            finally
-            {
-                _mp4Source = null;
-                _mp4Stream?.Dispose();
-                _mp4Stream = null;
-            }
+            try { source?.Dispose(); }
+            finally { stream?.Dispose(); }
         }
+    }
+
+    private void ReleaseMediaSafely()
+    {
+        try { ReleaseMedia(); }
+        catch (Exception ex) { ErrorReporter.Log("FilePreviewWindow.ReleaseMedia", ex); }
     }
 
     private void OnMediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
@@ -110,37 +113,51 @@ public sealed partial class FilePreviewWindow
         });
     }
 
-    private async Task OpenMp4Async(StorageFile file, string path, int token, CancellationToken cancellation)
+    private async Task OpenMediaFileAsync(string path, int token, CancellationToken cancellation)
     {
         IRandomAccessStream? stream = null;
-        FFmpegMediaSource? source = null;
+        IDisposable? source = null;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             timeout.CancelAfter(TimeSpan.FromSeconds(12));
-            stream = await file.OpenAsync(FileAccessMode.Read).AsTask(timeout.Token);
-            var config = new MediaSourceConfig();
-            // Feed the selected file to the MP4 demuxer, even if another format uses an .mp4 extension.
-            config.FFmpegOptions["format_whitelist"] = "mov";
-            config.FFmpegOptions["protocol_whitelist"] = "file";
-            config.Video.VideoDecoderMode = VideoDecoderMode.AutomaticSystemDecoder;
-            config.Video.SystemDecoderH264MaxProfile = 100; // High 10 needs FFmpeg decoding.
-            config.Video.MaxDecoderThreads = 4;
-            source = await FFmpegMediaSource.CreateFromStreamAsync(stream, config, AppWindow.Id.Value).AsTask(timeout.Token);
+            var isMp4 = path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+            var contentType = isMp4 ? null : (await StorageFile.GetFileFromPathAsync(path).AsTask(timeout.Token)).ContentType;
+            stream = await Task.Run(() => OpenSharedMediaStream(path), timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            IMediaPlaybackSource playback;
+            if (isMp4)
+            {
+                var config = new MediaSourceConfig();
+                config.FFmpegOptions["format_whitelist"] = "mov";
+                config.FFmpegOptions["protocol_whitelist"] = "file";
+                config.Video.VideoDecoderMode = VideoDecoderMode.AutomaticSystemDecoder;
+                config.Video.SystemDecoderH264MaxProfile = 100; // High 10 needs FFmpeg decoding.
+                config.Video.MaxDecoderThreads = 4;
+                var mp4 = await FFmpegMediaSource.CreateFromStreamAsync(stream, config, AppWindow.Id.Value).AsTask(timeout.Token);
+                source = mp4;
+                playback = mp4.CreateMediaPlaybackItem();
+            }
+            else
+            {
+                var media = MediaSource.CreateFromStream(stream,
+                    string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+                source = media;
+                playback = media;
+            }
             if (!_isOpen || token != _loadToken || cancellation.IsCancellationRequested) return;
 
-            var item = source.CreateMediaPlaybackItem();
-            _mp4Source = source;
-            _mp4Stream = stream;
+            _ownedMediaSource = source;
+            _mediaStream = stream;
             source = null;
             stream = null;
-            OpenMedia(item, token, path);
+            OpenMedia(playback, token, path);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (!_isOpen || token != _loadToken) return;
-            ErrorReporter.Log("FilePreviewWindow.Mp4", ex);
+            ErrorReporter.Log("FilePreviewWindow.OpenMedia", ex);
             ShowMediaFailure(path);
         }
         finally
@@ -150,10 +167,16 @@ public sealed partial class FilePreviewWindow
         }
     }
 
+    private static IRandomAccessStream OpenSharedMediaStream(string path)
+    {
+        var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        try { return file.AsRandomAccessStream(); }
+        catch { file.Dispose(); throw; }
+    }
+
     private void ShowMediaFailure(string path)
     {
-        try { ReleaseMedia(); }
-        catch (Exception ex) { ErrorReporter.Log("FilePreviewWindow.ReleaseMedia", ex); }
+        ReleaseMediaSafely();
         ShowFallback(path, "无法播放此文件", "无法读取文件，或其视频／音频编码不受支持。按 Enter 用默认程序打开。");
     }
 

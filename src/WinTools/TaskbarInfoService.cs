@@ -97,7 +97,9 @@ internal sealed partial class TaskbarInfoService : IDisposable
     {
         StopFloatingDrag();
         ResetHover();
-        _enabled = config.EnableTaskbarInfo || (_quotaSource == null && config.ShowTaskbarShortcuts);
+        _showQuota = config.EnableTaskbarStatus && config.EnableTaskbarInfo;
+        _showPlayback = config.EnableTaskbarStatus && config.ShowTaskbarPlayback;
+        _enabled = _showQuota || _showPlayback || (_quotaSource == null && config.ShowTaskbarShortcuts);
         _centered = config.TaskbarInfoAlignment == "center";
         _floatCenterX = config.TaskbarFloatCenterX;
         _floatBottomY = config.TaskbarFloatBottomY;
@@ -108,10 +110,12 @@ internal sealed partial class TaskbarInfoService : IDisposable
         _bounds = null;
         if (_quotaSource != null)
         {
+            if (!_showPlayback) _audioPicker?.HidePicker();
             if (!_enabled) Hide();
             return;
         }
-        if (config.EnableTaskbarInfo) _quotaOverlay ??= new TaskbarInfoService(this);
+        if (!_showPlayback) ResetPlayback();
+        if (_showQuota || _showPlayback) _quotaOverlay ??= new TaskbarInfoService(this);
         _quotaOverlay?.Apply(config);
         if (_enabled) { _timer.Start(); SafeTick(); }
         else { _timer.Stop(); Hide(); }
@@ -130,7 +134,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
 
     internal void Refresh()
     {
-        if (_quotaOverlay?._enabled != true) return;
+        if (!_showQuota) return;
         _nextRefresh = DateTime.MinValue;
         _ = RefreshAsync();
     }
@@ -175,11 +179,12 @@ internal sealed partial class TaskbarInfoService : IDisposable
     {
         if (_disposed || !_enabled) return;
         if (_quotaSource != null) CopyQuotaState();
-        else if (_quotaOverlay?._enabled == true)
+        else if (_showQuota)
         {
             if (DateTime.UtcNow >= _nextClaudeRefresh && !_readingClaude) _ = RefreshClaudeAsync();
             if (DateTime.UtcNow >= _nextRefresh) _ = RefreshAsync();
         }
+        if (_quotaSource == null && _showPlayback) _ = PollPlaybackAsync();
         var taskbar = FindWindow("Shell_TrayWnd", null);
         if (taskbar == IntPtr.Zero || !IsWindowVisible(taskbar) || !GetWindowRect(taskbar, out var bar)) { Hide(); return; }
         if (_taskbarOwner != taskbar)
@@ -263,7 +268,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
         _hoveredButton = !_draggingFloat && _pointerInside && GetCursorPos(out var cursor)
             && cursor.X >= x && cursor.X < x + width && cursor.Y >= y && cursor.Y < y + windowHeight
             ? HitAt(cursor.X - x) : -1;
-        var drawing = $"{_quotaText}|{_claudeText}|{width}|{height}|{dark}|{scale}|{layout}|{string.Join(',', _shownIcons)}|{_hoveredButton}|{_reading}|{_readingClaude}|{_stashCount}|{_voiceActive}|{floating}";
+        var drawing = $"{_quotaText}|{_claudeText}|{PlaybackLabel(layout.Level)}|{width}|{height}|{dark}|{scale}|{layout}|{string.Join(',', _shownIcons)}|{_hoveredButton}|{_reading}|{_readingClaude}|{_stashCount}|{_voiceActive}|{floating}";
         if (drawing != _lastDrawing)
         {
             Draw(width, height, padY, scale, dark);
@@ -317,7 +322,8 @@ internal sealed partial class TaskbarInfoService : IDisposable
     }
 
     private int HitAt(int x) => _codexDrawWidth > 0 && x >= _codexStart && x < _codexStart + _codexDrawWidth ? 4
-        : _claudeDrawWidth > 0 && x >= _claudeStart && x < _claudeStart + _claudeDrawWidth ? 5 : ButtonAt(x);
+        : _claudeDrawWidth > 0 && x >= _claudeStart && x < _claudeStart + _claudeDrawWidth ? 5
+        : _layout.Playback > 0 && x >= _playbackStart && x < _playbackStart + _layout.Playback ? PlayingId : ButtonAt(x);
 
     internal bool IsLibraryButtonAt(int screenX, int screenY) => _visible
         && GetWindowRect(_hwnd, out var rect) && screenY >= rect.Top && screenY < rect.Bottom
@@ -384,6 +390,11 @@ internal sealed partial class TaskbarInfoService : IDisposable
             var x = (short)(lParam.ToInt64() & 0xffff);
             var button = message == 0x0205 ? -1 : HitAt(x);
             if (message == 0x0202 && button < 0) return IntPtr.Zero;
+            if (button == PlayingId)
+            {
+                _dispatcher.TryEnqueue(ShowPlayback);
+                return IntPtr.Zero;
+            }
             if (button is 4 or 5)
             {
                 var source = _quotaSource ?? this;
@@ -518,6 +529,12 @@ internal sealed partial class TaskbarInfoService : IDisposable
                 DrawChip(graphics, new RectangleF(_claudeStart, 2 * scale, _claudeDrawWidth, height - 4 * scale), scale, dark, _hoveredButton == 5);
                 var text = _hoveredButton == 5 ? (_readingClaude ? "刷新中…" : "刷新") : layout.Compact ? CompactQuota(_claudeText) : _claudeText;
                 graphics.DrawString(text, font, foreground, new RectangleF(_claudeStart + 12 * scale, 0, Math.Max(1, _claudeDrawWidth - 24 * scale), height), _hoveredButton == 5 ? refreshFormat : format);
+            }
+            if (layout.Playback > 0)
+            {
+                DrawChip(graphics, new RectangleF(_playbackStart, 2 * scale, layout.Playback, height - 4 * scale), scale, dark, _hoveredButton == PlayingId);
+                graphics.DrawString(PlaybackLabel(layout.Level), font, foreground,
+                    new RectangleF(_playbackStart + 8 * scale, 0, Math.Max(1, layout.Playback - 16 * scale), height), refreshFormat);
             }
             for (var slot = 0; slot < _shownIcons.Length; slot++)
             {

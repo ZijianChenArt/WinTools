@@ -71,7 +71,8 @@ public partial class App : Application, IWindowRegistry
 
     internal void ApplyTaskbarInfo(Config config)
     {
-        if (TaskbarInfo == null && (config.EnableTaskbarInfo || config.ShowTaskbarShortcuts))
+        if (TaskbarInfo == null && (config.ShowTaskbarShortcuts ||
+            (config.EnableTaskbarStatus && (config.EnableTaskbarInfo || config.ShowTaskbarPlayback))))
         {
             TaskbarInfo = new TaskbarInfoService();
             TaskbarInfo.StashCountProvider = () => _stashManager?.ItemCount ?? 0;
@@ -270,7 +271,7 @@ public partial class App : Application, IWindowRegistry
                 && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WINTOOLS_CLIPBOARD_QA_DIR")))
                 _ = ClipboardHistory.RunDiagnosticsAsync();
 #endif
-            try { SetSpacePreviewEnabled(startupConfig.EnableExplorerPreview, startupConfig.EnableCardPreview); }
+            try { ApplySpacePreview(startupConfig); }
             catch (Exception ex) { ErrorReporter.Log("App.InitExplorerPreview", ex); }
             try { ApplyTaskbarInfo(startupConfig); }
             catch (Exception ex) { ErrorReporter.Log("App.TaskbarInfo", ex); }
@@ -448,8 +449,10 @@ public partial class App : Application, IWindowRegistry
     }
 
     /// <summary>设置页切换空格预览时调用，立即对运行中的服务生效。</summary>
-    internal void SetSpacePreviewEnabled(bool explorer, bool card)
+    internal void ApplySpacePreview(Config config)
     {
+        var explorer = config.EnableSpacePreview && config.EnableExplorerPreview;
+        var card = config.EnableSpacePreview && config.EnableCardPreview;
         FilePreviewService.CardPreviewEnabled = card;
         if (explorer || card) FilePreviewService.Warmup();
         if (explorer && _uiQueue is { } queue)

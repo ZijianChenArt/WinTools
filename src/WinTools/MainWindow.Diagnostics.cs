@@ -33,6 +33,8 @@ public sealed partial class MainWindow
             await Task.Delay(3500);
             if (Environment.GetEnvironmentVariable("WINTOOLS_NAV_QA_PAGE") == NavTags.TaskbarInfo)
                 MainNav.SelectedItem = NavItemTaskbarInfo;
+            else if (Environment.GetEnvironmentVariable("WINTOOLS_NAV_QA_PAGE") == NavTags.ShortcutBar)
+                MainNav.SelectedItem = NavItemShortcutBar;
             else if (Environment.GetEnvironmentVariable("WINTOOLS_NAV_QA_PAGE") == NavTags.ThreeFingerDrag)
                 MainNav.SelectedItem = NavItemThreeFingerDrag;
             else if (Environment.GetEnvironmentVariable("WINTOOLS_NAV_QA_PAGE") == NavTags.Clipboard)
@@ -108,7 +110,7 @@ public sealed partial class MainWindow
                     }
                 }
                 finally { ZonesListView.ItemsSource = oldZones; }
-                MainNav.SelectedItem = NavItemTaskbarInfo;
+                MainNav.SelectedItem = NavItemShortcutBar;
                 await Task.Delay(150);
                 Activate();
                 var shortcutList = TaskbarControl<ListView>("TaskbarShortcutList");
@@ -130,10 +132,12 @@ public sealed partial class MainWindow
                 await Task.Delay(150);
                 var pageScrollStyle = Application.Current.Resources["PageBodyScrollStyle"];
                 var taskbarScroll = FindVisual<ScrollViewer>(
-                    FeaturePages.GetControl<Grid>("ContentTaskbarInfo"), viewer => ReferenceEquals(viewer.Style, pageScrollStyle));
+                    FeaturePages.GetControl<Grid>("ContentShortcutBar"), viewer => ReferenceEquals(viewer.Style, pageScrollStyle));
                 if (taskbarScroll?.Content is FrameworkElement settingsContent)
                     CheckScrollGap(taskbarScroll, settingsContent, PageViewport, "TaskbarSettings", 8, scrollGaps);
                 await CaptureNavigationFrameAsync(ShellRoot, output, "taskbar-shortcuts");
+                MainNav.SelectedItem = NavItemTaskbarInfo;
+                await Task.Delay(125);
                 var alignment = TaskbarControl<RoundedComboBox>("TaskbarAlignmentBox");
                 alignment.IsDropDownOpen = true;
                 try

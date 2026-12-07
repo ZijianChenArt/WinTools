@@ -218,88 +218,36 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Style="{StaticResource PageHeaderTextStackStyle}">
-                    <TextBlock Text="任务栏与快捷栏" Style="{StaticResource PageTitleTextStyle}"/>
-                    <TextBlock Text="管理常用功能入口和任务栏上的额度显示。"
+                    <TextBlock Text="任务栏" Style="{StaticResource PageTitleTextStyle}"/>
+                    <TextBlock Text="查看播放声音的应用和账户额度。"
                                Style="{StaticResource PageDescriptionTextStyle}"/>
                 </StackPanel>
+                <ToggleSwitch x:Name="TaskbarStatusToggle" Grid.Column="1" OnContent="开" OffContent="关"
+                              VerticalAlignment="Center" AutomationProperties.Name="启用任务栏状态" Toggled="TaskbarStatus_Toggled"/>
             </Grid>
 
             <ScrollViewer Grid.Row="1" Style="{StaticResource PageBodyScrollStyle}">
                 <StackPanel>
-                    <TextBlock Text="快捷栏" Style="{StaticResource PageSectionHeaderFirstTextStyle}"/>
+                    <TextBlock Text="显示" Style="{StaticResource PageSectionHeaderFirstTextStyle}"/>
                     <StackPanel Style="{StaticResource PageCardStackStyle}">
-                        <tk:SettingsCard Header="显示快捷栏" Description="隐藏时保留各按钮的显示偏好和顺序">
-                            <tk:SettingsCard.HeaderIcon>
-                                <FontIcon Glyph="&#xE8A7;"/>
-                            </tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarShortcutsToggle" OnContent="开" OffContent="关" Toggled="TaskbarShortcutsToggle_Toggled"/>
+                        <tk:SettingsCard Header="正在播放声音" Description="在任务栏显示有音频输出的应用，点击查看完整列表">
+                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="{x:Bind local:FeatureIcons.AudioDevices}"/></tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarPlaybackToggle" OnContent="开" OffContent="关" Toggled="TaskbarPlayback_Toggled"/>
                         </tk:SettingsCard>
-                        <tk:SettingsCard Header="悬浮快捷栏" Description="开启后可拖动整排按钮，关闭后按钮显示在任务栏内">
-                            <tk:SettingsCard.HeaderIcon>
-                                <FontIcon Glyph="&#xE8A7;"/>
-                            </tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarFloatingToggle" OnContent="开" OffContent="关" Toggled="TaskbarFloating_Toggled"/>
-                        </tk:SettingsCard>
-                        <tk:SettingsCard x:Name="TaskbarFloatGapCard" Header="悬浮高度" Description="设置初始位置与任务栏的距离。拖动后会记住新位置；修改高度或重置位置后恢复居中悬浮">
-                            <tk:SettingsCard.HeaderIcon>
-                                <FontIcon Glyph="&#xE74A;"/>
-                            </tk:SettingsCard.HeaderIcon>
-                            <StackPanel Style="{StaticResource PageInlineControlsStyle}">
-                                <NumberBox x:Name="TaskbarFloatGapBox" Minimum="0" Maximum="400" SmallChange="2" LargeChange="10" Style="{StaticResource PageSettingNumberBoxStyle}" ValueChanged="TaskbarFloatGap_ValueChanged"/>
-                                <Button Content="重置位置" Click="TaskbarFloatPositionReset_Click"/>
-                            </StackPanel>
+                        <tk:SettingsCard Header="任务栏内的显示位置" Description="适用于播放状态、额度和嵌在任务栏内的快捷栏">
+                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8B9;"/></tk:SettingsCard.HeaderIcon>
+                            <local:RoundedComboBox x:Name="TaskbarAlignmentBox" Style="{StaticResource PageSettingComboBoxStyle}" SelectionChanged="TaskbarAlignment_Changed">
+                                <ComboBoxItem Content="偏左"/>
+                                <ComboBoxItem Content="居中"/>
+                            </local:RoundedComboBox>
                         </tk:SettingsCard>
                     </StackPanel>
-
-                    <TextBlock Text="快捷入口" Style="{StaticResource PageSectionHeaderTextStyle}"/>
-                    <TextBlock Text="上下拖动调整任务栏上的显示顺序" Style="{StaticResource PageCaptionTextStyle}"/>
-                    <ListView x:Name="TaskbarShortcutList" SelectionMode="None" CanReorderItems="True" CanDragItems="True"
-                              AllowDrop="True" DragItemsCompleted="TaskbarShortcuts_DragItemsCompleted"
-                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                <Setter Property="Padding" Value="0"/>
-                                <Setter Property="Margin" Value="0,0,0,6"/>
-                                <Setter Property="CornerRadius" Value="{StaticResource PageInnerCornerRadius}"/>
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                        <tk:SettingsCard x:Name="TaskbarLibraryCard" Tag="library" Header="桌面分区" Description="点击展开或收起桌面分区">
-                            <tk:SettingsCard.HeaderIcon>
-                                <FontIcon Glyph="&#xF0E2;"/>
-                            </tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarLibraryToggle" Tag="library" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
-                        </tk:SettingsCard>
-                        <tk:SettingsCard x:Name="TaskbarStashCard" Tag="stash" Header="悬浮暂存" Description="点击打开悬浮暂存">
-                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="{x:Bind local:FeatureIcons.DragStash}"/></tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarStashToggle" Tag="stash" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
-                        </tk:SettingsCard>
-                        <tk:SettingsCard x:Name="TaskbarClipboardCard" Tag="clipboard" Header="剪贴板" Description="点击打开剪贴板历史">
-                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE77F;"/></tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarClipboardToggle" Tag="clipboard" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
-                        </tk:SettingsCard>
-                        <tk:SettingsCard x:Name="TaskbarVoiceCard" Tag="voice" Header="语音输入" Description="点击麦克风发送听写快捷键">
-                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE720;"/></tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarVoiceToggle" Tag="voice" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
-                        </tk:SettingsCard>
-                        <tk:SettingsCard x:Name="TaskbarAudioCard" Tag="audio" Header="音频切换" Description="点击切换扬声器和麦克风">
-                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="{x:Bind local:FeatureIcons.AudioDevices}"/></tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="TaskbarAudioToggle" Tag="audio" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
-                        </tk:SettingsCard>
-                    </ListView>
 
                     <TextBlock Text="额度显示" Style="{StaticResource PageSectionHeaderTextStyle}"/>
                     <StackPanel Style="{StaticResource PageCardStackStyle}">
                         <tk:SettingsCard Header="在任务栏显示额度" Description="显示 Codex 和已连接的 Claude 账户额度">
                             <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;"/></tk:SettingsCard.HeaderIcon>
                             <ToggleSwitch x:Name="TaskbarInfoToggle" OnContent="开" OffContent="关" Toggled="TaskbarInfoToggle_Toggled"/>
-                        </tk:SettingsCard>
-                        <tk:SettingsCard Header="任务栏内的显示位置" Description="适用于额度和嵌在任务栏内的快捷栏">
-                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8B9;"/></tk:SettingsCard.HeaderIcon>
-                            <local:RoundedComboBox x:Name="TaskbarAlignmentBox" Style="{StaticResource PageSettingComboBoxStyle}" SelectionChanged="TaskbarAlignment_Changed">
-                                <ComboBoxItem Content="偏左"/>
-                                <ComboBoxItem Content="居中"/>
-                            </local:RoundedComboBox>
                         </tk:SettingsCard>
                         <tk:SettingsCard x:Name="CodexConnectionCard" Header="Codex" Description="连接账户以查看剩余额度">
                             <tk:SettingsCard.HeaderIcon>
@@ -338,6 +286,89 @@
                             </Border>
                         </StackPanel>
                     </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ============ 快捷栏 ============ -->
+        <Grid x:Name="ContentShortcutBar" Grid.Column="1" Style="{StaticResource PageRootStyle}" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Style="{StaticResource PageHeaderStyle}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Style="{StaticResource PageHeaderTextStackStyle}">
+                    <TextBlock Text="快捷栏" Style="{StaticResource PageTitleTextStyle}"/>
+                    <TextBlock Text="管理快捷按钮、排列顺序和悬浮位置。"
+                               Style="{StaticResource PageDescriptionTextStyle}"/>
+                </StackPanel>
+                <ToggleSwitch x:Name="TaskbarShortcutsToggle" Grid.Column="1" OnContent="开" OffContent="关"
+                              VerticalAlignment="Center" AutomationProperties.Name="显示快捷栏" Toggled="TaskbarShortcutsToggle_Toggled"/>
+            </Grid>
+
+            <ScrollViewer Grid.Row="1" Style="{StaticResource PageBodyScrollStyle}">
+                <StackPanel>
+                    <TextBlock Text="显示与位置" Style="{StaticResource PageSectionHeaderFirstTextStyle}"/>
+                    <StackPanel Style="{StaticResource PageCardStackStyle}">
+                        <tk:SettingsCard Header="悬浮快捷栏" Description="开启后可拖动整排按钮，关闭后按钮显示在任务栏内">
+                            <tk:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE8A7;"/>
+                            </tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarFloatingToggle" OnContent="开" OffContent="关" Toggled="TaskbarFloating_Toggled"/>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard x:Name="TaskbarFloatGapCard" Header="悬浮高度" Description="设置初始位置与任务栏的距离。拖动后会记住新位置；修改高度或重置位置后恢复居中悬浮">
+                            <tk:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE74A;"/>
+                            </tk:SettingsCard.HeaderIcon>
+                            <StackPanel Style="{StaticResource PageInlineControlsStyle}">
+                                <NumberBox x:Name="TaskbarFloatGapBox" Minimum="0" Maximum="400" SmallChange="2" LargeChange="10" Style="{StaticResource PageSettingNumberBoxStyle}" ValueChanged="TaskbarFloatGap_ValueChanged"/>
+                                <Button Content="重置位置" Click="TaskbarFloatPositionReset_Click"/>
+                            </StackPanel>
+                        </tk:SettingsCard>
+                    </StackPanel>
+
+                    <TextBlock Text="快捷入口" Style="{StaticResource PageSectionHeaderTextStyle}"/>
+                    <TextBlock Text="上下拖动调整快捷栏上的显示顺序" Style="{StaticResource PageCaptionTextStyle}"/>
+                    <ListView x:Name="TaskbarShortcutList" SelectionMode="None" CanReorderItems="True" CanDragItems="True"
+                              AllowDrop="True" DragItemsCompleted="TaskbarShortcuts_DragItemsCompleted"
+                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,6"/>
+                                <Setter Property="CornerRadius" Value="{StaticResource PageInnerCornerRadius}"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <tk:SettingsCard x:Name="TaskbarLibraryCard" Tag="library" Header="桌面分区" Description="点击展开或收起桌面分区">
+                            <tk:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xF0E2;"/>
+                            </tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarLibraryToggle" Tag="library" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard x:Name="TaskbarStashCard" Tag="stash" Header="悬浮暂存" Description="点击打开悬浮暂存">
+                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="{x:Bind local:FeatureIcons.DragStash}"/></tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarStashToggle" Tag="stash" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard x:Name="TaskbarClipboardCard" Tag="clipboard" Header="剪贴板" Description="点击打开剪贴板历史">
+                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE77F;"/></tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarClipboardToggle" Tag="clipboard" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard x:Name="TaskbarVoiceCard" Tag="voice" Header="语音输入" Description="点击麦克风发送听写快捷键">
+                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE720;"/></tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarVoiceToggle" Tag="voice" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard x:Name="TaskbarAudioCard" Tag="audio" Header="音频切换" Description="点击切换扬声器和麦克风">
+                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="{x:Bind local:FeatureIcons.AudioDevices}"/></tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TaskbarAudioToggle" Tag="audio" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>
+                        </tk:SettingsCard>
+                    </ListView>
+
                 </StackPanel>
             </ScrollViewer>
         </Grid>
@@ -673,11 +704,17 @@
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0" Style="{StaticResource PageHeaderStyle}">
-                <StackPanel Style="{StaticResource PageHeaderTextStackStyle}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Style="{StaticResource PageHeaderTextStackStyle}">
                     <TextBlock Text="空格预览" Style="{StaticResource PageTitleTextStyle}"/>
                     <TextBlock Text="选中文件后按空格快速预览，与 QuickLook 的用法一致。"
                                Style="{StaticResource PageDescriptionTextStyle}"/>
                 </StackPanel>
+                <ToggleSwitch x:Name="SpacePreviewToggle" Grid.Column="1" OnContent="开" OffContent="关"
+                              VerticalAlignment="Center" AutomationProperties.Name="启用空格预览" Toggled="SpacePreviewToggle_Toggled"/>
             </Grid>
 
             <ScrollViewer Grid.Row="1" Style="{StaticResource PageBodyScrollStyle}">
@@ -724,26 +761,25 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid Style="{StaticResource PageHeaderStyle}">
-                <StackPanel Style="{StaticResource PageHeaderTextStackStyle}">
+            <Grid Grid.Row="0" Style="{StaticResource PageHeaderStyle}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Style="{StaticResource PageHeaderTextStackStyle}">
                     <TextBlock Text="剪贴板" Style="{StaticResource PageTitleTextStyle}"/>
-                    <TextBlock Text="在本机查看和再次使用复制过的内容。" Style="{StaticResource PageDescriptionTextStyle}"/>
+                    <TextBlock Text="在本机记录并查看复制过的文本、图片和文件。" Style="{StaticResource PageDescriptionTextStyle}"/>
                 </StackPanel>
+                <ToggleSwitch x:Name="ClipboardRecordingToggle" Grid.Column="1" OnContent="开" OffContent="关"
+                              VerticalAlignment="Center" AutomationProperties.Name="记录剪贴板" Toggled="ClipboardRecording_Toggled"/>
             </Grid>
             <Grid Grid.Row="1" Style="{StaticResource PageBodyGridStyle}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="常规" Style="{StaticResource PageSectionHeaderFirstTextStyle}"/>
-                <tk:SettingsCard Grid.Row="1" Header="记录剪贴板" Description="保存文本、富文本、图片和复制的文件列表">
-                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE77F;"/></tk:SettingsCard.HeaderIcon>
-                    <ToggleSwitch x:Name="ClipboardRecordingToggle" OnContent="开" OffContent="关" Toggled="ClipboardRecording_Toggled"/>
-                </tk:SettingsCard>
-                <TextBlock Grid.Row="2" Text="历史" Style="{StaticResource PageSectionHeaderTextStyle}"/>
-                <local:ClipboardHistoryView x:Name="ClipboardHistoryPanel" Grid.Row="3"/>
+                <TextBlock Text="历史" Style="{StaticResource PageSectionHeaderFirstTextStyle}"/>
+                <local:ClipboardHistoryView x:Name="ClipboardHistoryPanel" Grid.Row="1"/>
             </Grid>
         </Grid>
 
@@ -839,16 +875,14 @@
                     <TextBlock Text="通过快捷栏麦克风或输入光标旁的小球触发听写。"
                                Style="{StaticResource PageDescriptionTextStyle}"/>
                 </StackPanel>
+                <ToggleSwitch x:Name="VoiceInputToggle" Grid.Column="1" OnContent="开" OffContent="关"
+                              VerticalAlignment="Center" AutomationProperties.Name="启用语音输入" Toggled="VoiceInputToggle_Toggled"/>
             </Grid>
 
             <ScrollViewer Grid.Row="1" Style="{StaticResource PageBodyScrollStyle}">
                 <StackPanel>
                     <TextBlock Text="入口与快捷键" Style="{StaticResource PageSectionHeaderFirstTextStyle}"/>
                     <StackPanel Style="{StaticResource PageCardStackStyle}">
-                        <tk:SettingsCard Header="启用语音输入" Description="关闭时暂停两个入口，重新开启后恢复之前的选择">
-                            <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE720;"/></tk:SettingsCard.HeaderIcon>
-                            <ToggleSwitch x:Name="VoiceInputToggle" OnContent="开" OffContent="关" Toggled="VoiceInputToggle_Toggled"/>
-                        </tk:SettingsCard>
                         <tk:SettingsCard x:Name="VoiceShortcutCard" Header="在快捷栏显示麦克风">
                             <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE720;"/></tk:SettingsCard.HeaderIcon>
                             <ToggleSwitch x:Name="VoiceShortcutToggle" Tag="voice" OnContent="开" OffContent="关" Toggled="TaskbarEntry_Toggled"/>

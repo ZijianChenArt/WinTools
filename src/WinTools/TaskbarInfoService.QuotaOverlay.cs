@@ -20,9 +20,10 @@ internal sealed partial class TaskbarInfoService
         var occupied = new List<(int Left, int Right)>(clusters);
         if (source._visible && !source._floating && source._bounds is { } buttons)
             occupied.Add((buttons.X, buttons.X + buttons.Width));
-        for (var level = 0; level <= 1; level++)
+        for (var level = 0; level < LastLevel; level++)
         {
             var candidate = BuildLayout(level, scale);
+            if (candidate.Width <= 0) break;
             var preferred = TaskbarStripPlacement.QuotaPreferredLeft(bar.Left, bar.Right, candidate.Width,
                 (int)(8 * scale), source._centered, source._visible && source._floating,
                 source._visible && source._bounds is { } bounds ? bounds.X + bounds.Width : null);

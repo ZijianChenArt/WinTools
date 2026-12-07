@@ -51,8 +51,16 @@ public sealed partial class AudioDevicePickerWindow : Window, IUiStyleShell
 
     /// <param name="x">弹窗左边缘（物理像素），与任务栏音频入口对齐。</param>
     /// <param name="taskbarTop">任务栏上沿（物理像素）。</param>
-    internal void ShowAt(int x, int taskbarTop)
+    internal void ShowAt(int x, int taskbarTop, IReadOnlyList<string>? playback = null)
     {
+        PickerTitle.Text = Title = playback == null ? "音频设备" : "正在播放声音";
+        DevicePanel.Visibility = playback == null ? Visibility.Visible : Visibility.Collapsed;
+        PlaybackPanel.Visibility = playback == null ? Visibility.Collapsed : Visibility.Visible;
+        if (playback != null)
+        {
+            PlaybackScroll.Height = Math.Clamp(playback.Count, 1, 5) * 32;
+            UpdatePlayback(playback);
+        }
         var area = DisplayArea.GetFromPoint(new PointInt32(x, taskbarTop - 1), DisplayAreaFallback.Nearest).WorkArea;
         // 缩放取目标显示器的，而不是窗口当前所在显示器的：预热后窗口停在屏幕外（-10000），
         // 那里的 DPI 可能与任务栏所在显示器不同，按它算高度会让内容在目标显示器上被裁掉一截。
@@ -68,7 +76,13 @@ public sealed partial class AudioDevicePickerWindow : Window, IUiStyleShell
         AppWindow.IsShownInSwitchers = false;
         StartOutsideClicks();
         PlayReveal();
-        _ = RefreshAsync();
+        if (playback == null) _ = RefreshAsync();
+    }
+
+    internal void UpdatePlayback(IReadOnlyList<string> names)
+    {
+        if (PlaybackPanel.Visibility == Visibility.Visible)
+            PlaybackList.ItemsSource = names.Count == 0 ? new[] { "当前没有应用在播放声音" } : names;
     }
 
     /// <summary>窗口高度贴合内容（标题栏 + 正文），不留固定高度造成的空白。</summary>
@@ -79,7 +93,7 @@ public sealed partial class AudioDevicePickerWindow : Window, IUiStyleShell
         {
             Body.Measure(new Windows.Foundation.Size(WidthDip, double.PositiveInfinity));
             var dip = TitleBarDip + Body.DesiredSize.Height;
-            if (dip > TitleBarDip + 40) return (int)Math.Ceiling(dip * scale);
+            if (dip > TitleBarDip) return (int)Math.Ceiling(dip * scale);
         }
         catch { /* 用兜底高度 */ }
         return (int)(FallbackDip * scale);

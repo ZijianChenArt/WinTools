@@ -18,7 +18,7 @@
         <Grid x:Name="HeaderBar" Style="{StaticResource PreviewHeaderStyle}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Grid x:Name="HeaderDragRegion"><TextBlock x:Name="TitleText" Style="{StaticResource PreviewTitleStyle}"/></Grid>
             <TextBlock x:Name="MetaText" Grid.Column="1" Style="{StaticResource PreviewCaptionStyle}"/>
@@ -37,6 +37,10 @@
         </Grid>
             <Button x:Name="HeaderOpen" Grid.Column="3" Content="打开" Style="{StaticResource PreviewActionStyle}"
                     Click="OpenButton_Click" ToolTipService.ToolTip="用默认程序打开（Enter）"/>
+            <Button x:Name="HeaderClose" Grid.Column="4" Style="{StaticResource PreviewMediaButtonStyle}"
+                    Click="CloseButton_Click" AutomationProperties.Name="关闭" ToolTipService.ToolTip="关闭预览（Esc）">
+                <FontIcon Glyph="&#xE8BB;" Style="{StaticResource PreviewMediaGlyphStyle}"/>
+            </Button>
         </Grid>
         <!-- 内容区：同一时间只显示其中一个。 -->
         <Grid x:Name="ContentHost" Grid.Row="1" Style="{StaticResource PreviewContentStyle}" SizeChanged="ContentHost_SizeChanged">

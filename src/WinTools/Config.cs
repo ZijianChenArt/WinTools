@@ -216,6 +216,14 @@ public class Config : ObservableObject
     [JsonPropertyName("enableTaskbarInfo")]
     public bool EnableTaskbarInfo { get => _enableTaskbarInfo; set => SetProperty(ref _enableTaskbarInfo, value); }
 
+    private bool _enableTaskbarStatus = true;
+    [JsonPropertyName("enableTaskbarStatus")]
+    public bool EnableTaskbarStatus { get => _enableTaskbarStatus; set => SetProperty(ref _enableTaskbarStatus, value); }
+
+    private bool _showTaskbarPlayback = true;
+    [JsonPropertyName("showTaskbarPlayback")]
+    public bool ShowTaskbarPlayback { get => _showTaskbarPlayback; set => SetProperty(ref _showTaskbarPlayback, value); }
+
 
 
 
@@ -296,6 +304,10 @@ public class Config : ObservableObject
     private bool _enableExplorerPreview = true;
     [JsonPropertyName("enableExplorerPreview")]
     public bool EnableExplorerPreview { get => _enableExplorerPreview; set => SetProperty(ref _enableExplorerPreview, value); }
+
+    private bool _enableSpacePreview = true;
+    [JsonPropertyName("enableSpacePreview")]
+    public bool EnableSpacePreview { get => _enableSpacePreview; set => SetProperty(ref _enableSpacePreview, value); }
 
     private bool _enableCardPreview = true;
     [JsonPropertyName("enableCardPreview")]

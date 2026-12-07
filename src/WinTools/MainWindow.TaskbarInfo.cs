@@ -18,6 +18,8 @@ public sealed partial class MainWindow
         try
         {
             TaskbarControl<ToggleSwitch>("TaskbarInfoToggle").IsOn = _config.EnableTaskbarInfo;
+            TaskbarControl<ToggleSwitch>("TaskbarStatusToggle").IsOn = _config.EnableTaskbarStatus;
+            TaskbarControl<ToggleSwitch>("TaskbarPlaybackToggle").IsOn = _config.ShowTaskbarPlayback;
             TaskbarControl<ToggleSwitch>("TaskbarShortcutsToggle").IsOn = _config.ShowTaskbarShortcuts;
             TaskbarControl<ComboBox>("TaskbarAlignmentBox").SelectedIndex = _config.TaskbarInfoAlignment == "center" ? 1 : 0;
             TaskbarControl<ToggleSwitch>("TaskbarFloatingToggle").IsOn = _config.TaskbarInfoFloating;
@@ -117,7 +119,7 @@ public sealed partial class MainWindow
             status.Description = quota;
             ToolTipService.SetToolTip(status, info.Status);
         }
-        else if (_config.EnableTaskbarInfo)
+        else if (_config.EnableTaskbarStatus && _config.EnableTaskbarInfo)
         {
             status.Description = "正在读取额度…";
             ToolTipService.SetToolTip(status, info?.Status);
@@ -134,6 +136,8 @@ public sealed partial class MainWindow
         ConfigService.Update(c =>
         {
             c.EnableTaskbarInfo = _config.EnableTaskbarInfo;
+            c.EnableTaskbarStatus = _config.EnableTaskbarStatus;
+            c.ShowTaskbarPlayback = _config.ShowTaskbarPlayback;
             c.ShowTaskbarShortcuts = _config.ShowTaskbarShortcuts;
             c.TaskbarInfoAlignment = _config.TaskbarInfoAlignment;
             c.TaskbarInfoFloating = _config.TaskbarInfoFloating;
@@ -161,6 +165,20 @@ public sealed partial class MainWindow
     {
         if (_loadingTaskbarInfo) return;
         _config.ShowTaskbarShortcuts = ((ToggleSwitch)sender).IsOn;
+        SaveTaskbarInfoSettings();
+    }
+
+    internal void TaskbarPlayback_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTaskbarInfo) return;
+        _config.ShowTaskbarPlayback = ((ToggleSwitch)sender).IsOn;
+        SaveTaskbarInfoSettings();
+    }
+
+    internal void TaskbarStatus_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTaskbarInfo) return;
+        _config.EnableTaskbarStatus = ((ToggleSwitch)sender).IsOn;
         SaveTaskbarInfoSettings();
     }
 

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace WinTools.Services;
 
-internal static class AudioDeviceService
+internal static partial class AudioDeviceService
 {
     internal sealed record Device(string Id, string Name, int Flow, bool Default, bool Communications);
 

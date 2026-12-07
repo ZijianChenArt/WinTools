@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using WinTools.Services;
 
 namespace WinTools;
@@ -11,6 +12,7 @@ public sealed partial class MainWindow
     private void LoadSpacePreviewFromConfig()
     {
         _isLoadingSpacePreviewSettings = true;
+        FeaturePages.GetControl<ToggleSwitch>("SpacePreviewToggle").IsOn = _config.EnableSpacePreview;
         ExplorerPreviewToggle.IsOn = _config.EnableExplorerPreview;
         CardPreviewToggle.IsOn = _config.EnableCardPreview;
         _isLoadingSpacePreviewSettings = false;
@@ -23,6 +25,15 @@ public sealed partial class MainWindow
         var enabled = ExplorerPreviewToggle.IsOn;
         _config.EnableExplorerPreview = enabled;
         ConfigService.Update(c => c.EnableExplorerPreview = enabled);
+        ApplySpacePreviewSettings();
+    }
+
+    internal void SpacePreviewToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSpacePreviewSettings) return;
+        var enabled = ((ToggleSwitch)sender).IsOn;
+        _config.EnableSpacePreview = enabled;
+        ConfigService.Update(c => c.EnableSpacePreview = enabled);
         ApplySpacePreviewSettings();
     }
 
@@ -39,7 +50,7 @@ public sealed partial class MainWindow
     /// <summary>把两个开关同步给运行中的服务（钩子与卡片按键会立即按新设置生效），并刷新导航圆点。</summary>
     private void ApplySpacePreviewSettings()
     {
-        (App.Current as App)?.SetSpacePreviewEnabled(_config.EnableExplorerPreview, _config.EnableCardPreview);
+        (App.Current as App)?.ApplySpacePreview(_config);
         UpdateNavStatusIndicators();
     }
 }

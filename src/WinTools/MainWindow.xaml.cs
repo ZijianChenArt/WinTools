@@ -130,6 +130,7 @@ public sealed partial class MainWindow : Window, IUiStyleShell
 
         public const string VoiceBall = "VoiceBall";
         public const string TaskbarInfo = "TaskbarInfo";
+        public const string ShortcutBar = "ShortcutBar";
 
         public const string AppSettings = "AppSettings";
 
@@ -271,6 +272,7 @@ public sealed partial class MainWindow : Window, IUiStyleShell
         MainNav.MenuItems.Add(NavGroupDesktop);
         MainNav.MenuItems.Add(NavItemDesktopOrganize);
         MainNav.MenuItems.Add(NavItemTaskbarInfo);
+        MainNav.MenuItems.Add(NavItemShortcutBar);
         MainNav.MenuItems.Add(NavItemDesktopClick);
         MainNav.MenuItems.Add(NavItemThreeFingerDrag);
 
@@ -300,6 +302,7 @@ public sealed partial class MainWindow : Window, IUiStyleShell
         _contentPanels[NavTags.Spotlight] = ContentSpotlight;
         _contentPanels[NavTags.VoiceBall] = ContentVoiceBall;
         _contentPanels[NavTags.TaskbarInfo] = FeaturePages.GetControl<Grid>("ContentTaskbarInfo");
+        _contentPanels[NavTags.ShortcutBar] = FeaturePages.GetControl<Grid>("ContentShortcutBar");
         _contentPanels[NavTags.AppSettings] = ContentAppSettings;
 
 
@@ -513,6 +516,7 @@ public sealed partial class MainWindow : Window, IUiStyleShell
                 break;
 
             case NavTags.TaskbarInfo:
+            case NavTags.ShortcutBar:
                 LoadTaskbarInfoSettings();
                 break;
 
@@ -551,8 +555,7 @@ public sealed partial class MainWindow : Window, IUiStyleShell
         if (ProgramAssocToggle != null) ProgramAssocToggle.IsOn = _config.EnableProgramAssoc;
         if (PerAppImeToggle != null) PerAppImeToggle.IsOn = _config.EnablePerAppIme;
         if (DesktopClickToggle != null) DesktopClickToggle.IsOn = _config.EnableDesktopClickToShow;
-        if (ExplorerPreviewToggle != null) ExplorerPreviewToggle.IsOn = _config.EnableExplorerPreview;
-        if (CardPreviewToggle != null) CardPreviewToggle.IsOn = _config.EnableCardPreview;
+        LoadSpacePreviewFromConfig();
         if (SpotlightToggle != null) SpotlightToggle.IsOn = _config.EnableSpotlight;
         if (HotkeySpotlightBox != null) HotkeySpotlightBox.Text = GetSpotlightHotkey();
         LoadVoiceInputSwitches();
@@ -812,12 +815,13 @@ public sealed partial class MainWindow : Window, IUiStyleShell
 
         SetNavDot(NavDotDesktopClick, _config.EnableDesktopClickToShow, onBrush, offBrush);
 
-        SetNavDot(NavDotSpacePreview, _config.EnableExplorerPreview || _config.EnableCardPreview, onBrush, offBrush);
+        SetNavDot(NavDotSpacePreview, _config.EnableSpacePreview && (_config.EnableExplorerPreview || _config.EnableCardPreview), onBrush, offBrush);
 
         SetNavDot(NavDotSpotlight, _config.EnableSpotlight, onBrush, offBrush);
 
         SetNavDot(NavDotVoiceBall, _config.EnableVoiceInput, onBrush, offBrush);
-        SetNavDot(NavDotTaskbarInfo, _config.EnableTaskbarInfo || _config.ShowTaskbarShortcuts, onBrush, offBrush);
+        SetNavDot(NavDotTaskbarInfo, _config.EnableTaskbarStatus && (_config.EnableTaskbarInfo || _config.ShowTaskbarPlayback), onBrush, offBrush);
+        SetNavDot(NavDotShortcutBar, _config.ShowTaskbarShortcuts, onBrush, offBrush);
         SyncTaskbarInfoEntries();
 
 

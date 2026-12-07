@@ -15,13 +15,13 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition x:Name="RightPaddingColumn" Width="0"/>
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="1" Text="音频设备" VerticalAlignment="Center" Margin="14,0,0,0"
+            <TextBlock x:Name="PickerTitle" Grid.Column="1" Text="音频设备" VerticalAlignment="Center" Margin="14,0,0,0"
                        FontSize="14" FontWeight="SemiBold"/>
         </Grid>
 
         <!-- 层级：窗口标题（14 粗体）> 面板 > 分组小标题（12 次要色）> 下拉框；面板用极淡卡片底色与窗口区分。 -->
         <Grid x:Name="Body" Grid.Row="1" Padding="8,0,8,8">
-            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CodexBorderBrush}"
+            <Border x:Name="DevicePanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CodexBorderBrush}"
                     BorderThickness="1" CornerRadius="{StaticResource PageInnerCornerRadius}" Padding="12">
                 <StackPanel Spacing="14">
                     <StackPanel Spacing="6">
@@ -39,6 +39,19 @@
                                    MaxWidth="200" Style="{StaticResource PageCaptionTextStyle}"/>
                     </Grid>
                 </StackPanel>
+            </Border>
+            <Border x:Name="PlaybackPanel" Visibility="Collapsed"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CodexBorderBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource PageInnerCornerRadius}" Padding="12">
+                <ScrollViewer x:Name="PlaybackScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                    <ItemsControl x:Name="PlaybackList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
             </Border>
         </Grid>
     </Grid>

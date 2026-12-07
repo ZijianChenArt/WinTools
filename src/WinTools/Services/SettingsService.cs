@@ -85,6 +85,8 @@ public sealed class SettingsService
     {
         var defaults = ConfigService.GetDefault();
         Current.EnableTaskbarInfo = defaults.EnableTaskbarInfo;
+        Current.EnableTaskbarStatus = defaults.EnableTaskbarStatus;
+        Current.ShowTaskbarPlayback = defaults.ShowTaskbarPlayback;
         Current.ShowTaskbarShortcuts = defaults.ShowTaskbarShortcuts;
         Current.TaskbarInfoAlignment = defaults.TaskbarInfoAlignment;
         Current.TaskbarInfoFloating = defaults.TaskbarInfoFloating;
@@ -112,6 +114,7 @@ public sealed class SettingsService
         Current.EnablePerAppIme = defaults.EnablePerAppIme;
         Current.EnableDesktopClickToShow = defaults.EnableDesktopClickToShow;
         Current.EnableExplorerPreview = defaults.EnableExplorerPreview;
+        Current.EnableSpacePreview = defaults.EnableSpacePreview;
         Current.EnableCardPreview = defaults.EnableCardPreview;
         Current.EnableVoiceBall = defaults.EnableVoiceBall;
         Current.EnableVoiceInput = defaults.EnableVoiceInput;

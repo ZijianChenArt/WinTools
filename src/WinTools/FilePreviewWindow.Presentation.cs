@@ -123,12 +123,12 @@ public sealed partial class FilePreviewWindow
 
     private void UpdateCompactHeader()
     {
-        if (MetaText == null || TitleText == null || HeaderOpen == null) return;
+        if (MetaText == null || TitleText == null || HeaderOpen == null || HeaderClose == null) return;
         var pieces = new[] { _baseMetaText, ViewStatus.Text, FooterText.Text }.Where(s => !string.IsNullOrWhiteSpace(s));
         var details = string.Join(" · ", pieces);
         MetaText.Text = details;
         var width = HeaderBar.ActualWidth;
-        var available = width - PreviewToolbar.ActualWidth - HeaderOpen.ActualWidth - 200;
+        var available = width - PreviewToolbar.ActualWidth - HeaderOpen.ActualWidth - HeaderClose.ActualWidth - 208;
         MetaText.Visibility = available >= 96 ? Visibility.Visible : Visibility.Collapsed;
         MetaText.MaxWidth = Math.Max(0, Math.Min(320, available));
         ToolTipService.SetToolTip(MetaText, details + "\n" + _modifiedText);

@@ -24,6 +24,8 @@ public sealed partial class FeaturePagesHost : UserControl
         Owner?.TaskbarShortcuts_DragItemsCompleted(sender, args);
     private void ClipboardRecording_Toggled(object sender, RoutedEventArgs e) => Owner?.ClipboardRecording_Toggled(sender, e);
     private void TaskbarInfoToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.TaskbarInfoToggle_Toggled(sender, e);
+    private void TaskbarPlayback_Toggled(object sender, RoutedEventArgs e) => Owner?.TaskbarPlayback_Toggled(sender, e);
+    private void TaskbarStatus_Toggled(object sender, RoutedEventArgs e) => Owner?.TaskbarStatus_Toggled(sender, e);
     private void TaskbarShortcutsToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.TaskbarShortcutsToggle_Toggled(sender, e);
 
     public FeaturePagesHost()
@@ -161,6 +163,7 @@ public sealed partial class FeaturePagesHost : UserControl
     private void DesktopCleanupBroken_Click(object sender, RoutedEventArgs e) => Owner?.DesktopCleanupBroken_Click(sender, e);
     private void DesktopClickToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.DesktopClickToggle_Toggled(sender, e);
     private void ExplorerPreviewToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.ExplorerPreviewToggle_Toggled(sender, e);
+    private void SpacePreviewToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.SpacePreviewToggle_Toggled(sender, e);
     private void CardPreviewToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.CardPreviewToggle_Toggled(sender, e);
     private void DragStash_Show_Click(object sender, RoutedEventArgs e) => Owner?.DragStash_Show_Click(sender, e);
     private void DragStashToggle_Toggled(object sender, RoutedEventArgs e) => Owner?.DragStashToggle_Toggled(sender, e);

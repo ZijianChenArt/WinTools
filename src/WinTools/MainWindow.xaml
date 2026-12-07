@@ -269,8 +269,21 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="任务栏与快捷栏" Style="{StaticResource NavigationLabelStyle}"/>
+                            <TextBlock Text="任务栏" Style="{StaticResource NavigationLabelStyle}"/>
                             <Ellipse x:Name="NavDotTaskbarInfo" Grid.Column="1" Width="10" Height="10" Margin="0,0,2,0" VerticalAlignment="Center"/>
+                        </Grid>
+                    </NavigationViewItem.Content>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="NavItemShortcutBar" Tag="ShortcutBar">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A7;"/></NavigationViewItem.Icon>
+                    <NavigationViewItem.Content>
+                        <Grid HorizontalAlignment="Stretch" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="快捷栏" Style="{StaticResource NavigationLabelStyle}"/>
+                            <Ellipse x:Name="NavDotShortcutBar" Grid.Column="1" Width="10" Height="10" Margin="0,0,2,0" VerticalAlignment="Center"/>
                         </Grid>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>

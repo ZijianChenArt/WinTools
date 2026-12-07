@@ -377,8 +377,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
         StopPreviewPan();
         _loadToken++;
         _contentCancellation.Cancel();
-        _mediaTimer?.Stop();
-        _previewPlayer?.Pause();
+        ReleaseMediaSafely();
         var version = ++_animationVersion;
         void Finish()
         {
@@ -398,11 +397,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
         _contentCancellation.Dispose();
         _contentCancellation = new CancellationTokenSource();
         ResetDocumentState();
-        try
-        {
-            ReleaseMedia();
-        }
-        catch (Exception ex) { ErrorReporter.Log("FilePreviewWindow.ReleaseMedia", ex); }
+        ReleaseMediaSafely();
 
         _rasterPreview = null;
         ImageView.Source = null;
@@ -522,6 +517,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     }
 
     private void OpenButton_Click(object sender, RoutedEventArgs e) => OpenWithDefaultApp();
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => HideWindow();
 
     /// <summary>
     /// 窗口级的按键：空格 / Esc 关闭，← → 在 PDF 中翻页、其它类型切换文件，Enter 用默认程序打开。
@@ -752,8 +748,6 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                     break;
 
                 case Kind.Media:
-                    var file = await StorageFile.GetFileFromPathAsync(path);
-                    if (token != _loadToken) return;
                     if (IsAudio(path))
                     {
                         AudioInfo.Visibility = Visibility.Visible;
@@ -765,19 +759,9 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                     {
                         AudioInfo.Visibility = Visibility.Collapsed;
                         MediaView.Visibility = Visibility.Visible;
-                        try
-                        {
-                            var properties = await file.Properties.GetVideoPropertiesAsync();
-                            if (token != _loadToken) return;
-                            if (properties.Width > 0 && properties.Height > 0) ApplyWindowSize(properties.Width, properties.Height);
-                        }
-                        catch { /* Decoder reports natural dimensions after opening. */ }
                     }
                     ShowOnly(MediaSurface);
-                    if (Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
-                        await OpenMp4Async(file, path, token, _contentCancellation.Token);
-                    else
-                        OpenMedia(file, token, path);
+                    await OpenMediaFileAsync(path, token, _contentCancellation.Token);
                     break;
 
                 case Kind.Text:

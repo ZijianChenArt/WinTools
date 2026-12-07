@@ -29,6 +29,8 @@ namespace WinTools
         public event PropertyChangedEventHandler? PropertyChanged;
         public void Change() => PropertyChanged?.Invoke(this, new("Sample"));
         public object? EnableTaskbarInfo { get; set; }
+        public object? EnableTaskbarStatus { get; set; }
+        public object? ShowTaskbarPlayback { get; set; }
         public object? ShowTaskbarShortcuts { get; set; }
         public object? TaskbarInfoAlignment { get; set; }
         public bool TaskbarInfoFloating { get; set; } = true;
@@ -61,6 +63,7 @@ namespace WinTools
         public object? EnablePerAppIme { get; set; }
         public object? EnableDesktopClickToShow { get; set; }
         public object? EnableExplorerPreview { get; set; }
+        public object? EnableSpacePreview { get; set; }
         public object? EnableCardPreview { get; set; }
         public object? EnableVoiceBall { get; set; }
         public object? EnableVoiceInput { get; set; }
