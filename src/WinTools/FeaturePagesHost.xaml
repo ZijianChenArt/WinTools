@@ -245,7 +245,7 @@
 
                     <TextBlock Text="额度显示" Style="{StaticResource PageSectionHeaderTextStyle}"/>
                     <StackPanel Style="{StaticResource PageCardStackStyle}">
-                        <tk:SettingsCard Header="在任务栏显示额度" Description="显示 Codex 和已连接的 Claude 账户额度">
+                        <tk:SettingsCard Header="在任务栏显示额度" Description="显示 Codex 以及已连接的 Claude、Antigravity 账户额度">
                             <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;"/></tk:SettingsCard.HeaderIcon>
                             <ToggleSwitch x:Name="TaskbarInfoToggle" OnContent="开" OffContent="关" Toggled="TaskbarInfoToggle_Toggled"/>
                         </tk:SettingsCard>
@@ -285,6 +285,19 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+
+                        <tk:SettingsCard x:Name="AntigravityConnectionCard" Header="Antigravity" Description="通过 agy CLI 连接账户以查看剩余额度">
+                            <tk:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE77B;"/>
+                            </tk:SettingsCard.HeaderIcon>
+                            <StackPanel Style="{StaticResource PageInlineControlsStyle}">
+                                <Button x:Name="AntigravityConnectButton" Content="连接" Tag="antigravity" Click="QuotaConnect_Click"
+                                        ToolTipService.ToolTip="使用官方 agy CLI 登录并查询额度，不消耗模型额度。"/>
+                                <Button x:Name="AntigravityCheckButton" Content="刷新" Tag="antigravity" Click="QuotaCheck_Click"/>
+                                <Button x:Name="AntigravityCancelButton" Content="取消" Tag="antigravity" Visibility="Collapsed" Click="QuotaCancel_Click"/>
+                                <Button x:Name="AntigravityDisconnectButton" Content="断开" Click="AntigravityDisconnect_Click"/>
+                            </StackPanel>
+                        </tk:SettingsCard>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

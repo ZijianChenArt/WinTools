@@ -19,6 +19,7 @@ public sealed partial class FeaturePagesHost : UserControl
     private void QuotaCancel_Click(object sender, RoutedEventArgs e) => Owner?.QuotaCancel_Click(sender, e);
     private void ClaudeComplete_Click(object sender, RoutedEventArgs e) => Owner?.ClaudeComplete_Click(sender, e);
     private void ClaudeDisconnect_Click(object sender, RoutedEventArgs e) => Owner?.ClaudeDisconnect_Click(sender, e);
+    private void AntigravityDisconnect_Click(object sender, RoutedEventArgs e) => Owner?.AntigravityDisconnect_Click(sender, e);
     private void TaskbarEntry_Toggled(object sender, RoutedEventArgs e) => Owner?.TaskbarEntry_Toggled(sender, e);
     private void TaskbarShortcuts_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) =>
         Owner?.TaskbarShortcuts_DragItemsCompleted(sender, args);

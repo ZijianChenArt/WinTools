@@ -11,9 +11,9 @@ internal sealed partial class TaskbarInfoService
 {
     /// <summary>
     /// 一档布局。Level 越大越省地方：
-    /// 0 完整 → 1 额度文字缩成百分比 → 2 同上（音频入口始终只有耳机圆形图标，不再随级别变化）→ 3 去掉 Claude → 4 去掉全部额度 → 5 折叠成一个菜单按钮。
+    /// 0 完整 → 1 额度文字缩成百分比 → 2 同上（音频入口始终只有耳机圆形图标，不再随级别变化）→ 3 去掉 Claude/AGY → 4 去掉全部额度 → 5 折叠成一个菜单按钮。
     /// </summary>
-    private readonly record struct Layout(int Level, int IconCount, bool Menu, bool Compact, int Codex, int Claude, int Playback, int Width);
+    private readonly record struct Layout(int Level, int IconCount, bool Menu, bool Compact, int Codex, int Claude, int Antigravity, int Playback, int Width);
 
     private const int LastLevel = 5;
     private const int DragHandleDip = 20;
@@ -26,23 +26,26 @@ internal sealed partial class TaskbarInfoService
         var gap = (int)(8 * scale);
         var icons = _iconIds.Length;
         if (level >= LastLevel)
-            return icons > 0 ? new Layout(level, 0, true, true, 0, 0, 0, pad + button) : default;
+            return icons > 0 ? new Layout(level, 0, true, true, 0, 0, 0, 0, pad + button) : default;
 
         var compact = level >= 1;
         var showCodex = _quotaSource != null && _showQuota && level <= 3;
-        // 没连接 Claude（读不到额度）时不占位。
+        // 没连接 Claude / Antigravity（读不到额度）时不占位。
         var showClaude = _quotaSource != null && _showQuota && level <= 2 && !_claudeText.Contains("暂不可用");
+        var showAntigravity = _quotaSource != null && _showQuota && level <= 2 && !_antigravityText.Contains("暂不可用");
 
         var width = icons > 0 ? pad + icons * button : 0;
         var codex = showCodex ? MeasureInfoWidth(compact ? CompactQuota(_quotaText) : _quotaText, scale, compact) : 0;
         var claude = showClaude ? MeasureInfoWidth(compact ? CompactQuota(_claudeText) : _claudeText, scale, compact) : 0;
+        var antigravity = showAntigravity ? MeasureInfoWidth(compact ? CompactQuota(_antigravityText) : _antigravityText, scale, compact) : 0;
         if (codex > 0) width += (width > 0 ? gap : 0) + codex;
         if (claude > 0) width += (width > 0 ? gap : 0) + claude;
+        if (antigravity > 0) width += (width > 0 ? gap : 0) + antigravity;
         var label = PlaybackLabel(level);
         var playback = label.Length == 0 ? 0 : compact && level >= 2 ? button
             : Math.Min((int)(164 * scale), MeasureInfoWidth(label, scale));
         if (playback > 0) width += (width > 0 ? gap : 0) + playback;
-        return width > 0 ? new Layout(level, icons, false, compact, codex, claude, playback, width) : default;
+        return width > 0 ? new Layout(level, icons, false, compact, codex, claude, antigravity, playback, width) : default;
     }
 
     /// <summary>在给定宽度内选最完整的一档；连折叠按钮也放不下时返回 default（Width == 0）。</summary>
@@ -132,6 +135,7 @@ internal sealed partial class TaskbarInfoService
         else if (layout.IconCount > 0) end = _buttonStart + layout.IconCount * _buttonWidth;
         _codexDrawWidth = layout.Codex;
         _claudeDrawWidth = layout.Claude;
+        _antigravityDrawWidth = layout.Antigravity;
         if (layout.Codex > 0)
         {
             _codexStart = end + (end > 0 ? gap : 0);
@@ -141,6 +145,11 @@ internal sealed partial class TaskbarInfoService
         {
             _claudeStart = end + (end > 0 ? gap : 0);
             end = _claudeStart + layout.Claude;
+        }
+        if (layout.Antigravity > 0)
+        {
+            _antigravityStart = end + (end > 0 ? gap : 0);
+            end = _antigravityStart + layout.Antigravity;
         }
         _playbackStart = end + (end > 0 ? gap : 0);
     }

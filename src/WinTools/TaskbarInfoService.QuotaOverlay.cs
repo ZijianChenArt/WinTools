@@ -40,7 +40,9 @@ internal sealed partial class TaskbarInfoService
         var source = _quotaSource!;
         _quotaText = source._quotaText;
         _claudeText = source._claudeText;
+        _antigravityText = source._antigravityText;
         _reading = source._reading;
         _readingClaude = source._readingClaude;
+        _readingAntigravity = source._readingAntigravity;
     }
 }

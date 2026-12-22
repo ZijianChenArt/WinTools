@@ -26,15 +26,19 @@ internal sealed partial class TaskbarInfoService : IDisposable
     private readonly IntPtr _hwnd;
     private bool _enabled, _reading, _disposed;
     private bool _centered;
-    private float _codexStart, _claudeStart;
+    private float _codexStart, _claudeStart, _antigravityStart;
     private readonly SubclassProc _subclass;
     private int _buttonStart, _buttonWidth;
     private string _claudeText = "Claude 额度暂不可用";
     private DateTime _nextClaudeRefresh;
     private bool _readingClaude;
     private int _claudeRevision;
+    private string _antigravityText = "AGY 额度暂不可用";
+    private DateTime _nextAntigravityRefresh;
+    private bool _readingAntigravity;
+    private int _antigravityRevision;
     private int _codexRevision;
-    private int _codexDrawWidth, _claudeDrawWidth;
+    private int _codexDrawWidth, _claudeDrawWidth, _antigravityDrawWidth;
 
     // 入口：每项 = 该入口自己的开关 && 对应功能已开启（Apply 里合成）。
     private int[] _iconIds = Array.Empty<int>();
@@ -43,6 +47,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
     private const int MenuId = 6;
     internal const int AudioId = 3;
     internal const int ClipboardId = 7;
+    private const int AntigravityId = 9;
 
     // 入口上的附加状态
     internal Func<int>? StashCountProvider { get; set; }
@@ -182,6 +187,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
         else if (_showQuota)
         {
             if (DateTime.UtcNow >= _nextClaudeRefresh && !_readingClaude) _ = RefreshClaudeAsync();
+            if (DateTime.UtcNow >= _nextAntigravityRefresh && !_readingAntigravity) _ = RefreshAntigravityAsync();
             if (DateTime.UtcNow >= _nextRefresh) _ = RefreshAsync();
         }
         if (_quotaSource == null && _showPlayback) _ = PollPlaybackAsync();
@@ -268,7 +274,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
         _hoveredButton = !_draggingFloat && _pointerInside && GetCursorPos(out var cursor)
             && cursor.X >= x && cursor.X < x + width && cursor.Y >= y && cursor.Y < y + windowHeight
             ? HitAt(cursor.X - x) : -1;
-        var drawing = $"{_quotaText}|{_claudeText}|{PlaybackLabel(layout.Level)}|{width}|{height}|{dark}|{scale}|{layout}|{string.Join(',', _shownIcons)}|{_hoveredButton}|{_reading}|{_readingClaude}|{_stashCount}|{_voiceActive}|{floating}";
+        var drawing = $"{_quotaText}|{_claudeText}|{_antigravityText}|{PlaybackLabel(layout.Level)}|{width}|{height}|{dark}|{scale}|{layout}|{string.Join(',', _shownIcons)}|{_hoveredButton}|{_reading}|{_readingClaude}|{_readingAntigravity}|{_stashCount}|{_voiceActive}|{floating}";
         if (drawing != _lastDrawing)
         {
             Draw(width, height, padY, scale, dark);
@@ -323,6 +329,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
 
     private int HitAt(int x) => _codexDrawWidth > 0 && x >= _codexStart && x < _codexStart + _codexDrawWidth ? 4
         : _claudeDrawWidth > 0 && x >= _claudeStart && x < _claudeStart + _claudeDrawWidth ? 5
+        : _antigravityDrawWidth > 0 && x >= _antigravityStart && x < _antigravityStart + _antigravityDrawWidth ? AntigravityId
         : _layout.Playback > 0 && x >= _playbackStart && x < _playbackStart + _layout.Playback ? PlayingId : ButtonAt(x);
 
     internal bool IsLibraryButtonAt(int screenX, int screenY) => _visible
@@ -395,11 +402,12 @@ internal sealed partial class TaskbarInfoService : IDisposable
                 _dispatcher.TryEnqueue(ShowPlayback);
                 return IntPtr.Zero;
             }
-            if (button is 4 or 5)
+            if (button is 4 or 5 or AntigravityId)
             {
                 var source = _quotaSource ?? this;
                 if (button == 4) _ = source.RefreshAsync();
-                else _ = source.RefreshClaudeAsync();
+                else if (button == 5) _ = source.RefreshClaudeAsync();
+                else _ = source.RefreshAntigravityAsync();
                 SafeTick();
                 return IntPtr.Zero;
             }
@@ -441,6 +449,31 @@ internal sealed partial class TaskbarInfoService : IDisposable
         _claudeRevision++;
         _claudeText = snapshot.Text;
         _nextClaudeRefresh = DateTime.UtcNow.AddMinutes(5);
+        SafeTick();
+    }
+
+    private async Task RefreshAntigravityAsync()
+    {
+        if (_readingAntigravity || _disposed) return;
+        _readingAntigravity = true;
+        var revision = _antigravityRevision;
+        _nextAntigravityRefresh = DateTime.UtcNow.AddMinutes(5);
+        try
+        {
+            var snapshot = await Task.Run(() => AntigravityQuotaReader.ReadAsync(_lifetime.Token));
+            if (!_disposed && revision == _antigravityRevision) _antigravityText = snapshot.Text;
+        }
+        catch (Exception) { if (!_disposed && revision == _antigravityRevision) _antigravityText = "AGY 额度暂不可用"; }
+        finally { _readingAntigravity = false; }
+        if (!_disposed) SafeTick();
+    }
+
+    internal void SetAntigravitySnapshot(QuotaSnapshot snapshot)
+    {
+        if (_disposed) return;
+        _antigravityRevision++;
+        _antigravityText = snapshot.Text;
+        _nextAntigravityRefresh = DateTime.UtcNow.AddMinutes(5);
         SafeTick();
     }
 
@@ -494,7 +527,7 @@ internal sealed partial class TaskbarInfoService : IDisposable
     {
         var matches = Regex.Matches(text, @"\d+(?:\.\d+)?%");
         if (matches.Count == 0) return text;
-        var name = text.StartsWith("Claude") ? "Claude" : text.StartsWith("Codex") ? "Codex" : "";
+        var name = text.StartsWith("Claude") ? "Claude" : text.StartsWith("Codex") ? "Codex" : text.StartsWith("AGY") ? "AGY" : "";
         return (name + " " + string.Join(" · ", matches.Select(m => m.Value))).Trim();
     }
 
@@ -529,6 +562,12 @@ internal sealed partial class TaskbarInfoService : IDisposable
                 DrawChip(graphics, new RectangleF(_claudeStart, 2 * scale, _claudeDrawWidth, height - 4 * scale), scale, dark, _hoveredButton == 5);
                 var text = _hoveredButton == 5 ? (_readingClaude ? "刷新中…" : "刷新") : layout.Compact ? CompactQuota(_claudeText) : _claudeText;
                 graphics.DrawString(text, font, foreground, new RectangleF(_claudeStart + 12 * scale, 0, Math.Max(1, _claudeDrawWidth - 24 * scale), height), _hoveredButton == 5 ? refreshFormat : format);
+            }
+            if (_antigravityDrawWidth > 0)
+            {
+                DrawChip(graphics, new RectangleF(_antigravityStart, 2 * scale, _antigravityDrawWidth, height - 4 * scale), scale, dark, _hoveredButton == AntigravityId);
+                var text = _hoveredButton == AntigravityId ? (_readingAntigravity ? "刷新中…" : "刷新") : layout.Compact ? CompactQuota(_antigravityText) : _antigravityText;
+                graphics.DrawString(text, font, foreground, new RectangleF(_antigravityStart + 12 * scale, 0, Math.Max(1, _antigravityDrawWidth - 24 * scale), height), _hoveredButton == AntigravityId ? refreshFormat : format);
             }
             if (layout.Playback > 0)
             {

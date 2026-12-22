@@ -41,6 +41,27 @@ foreach (var invalid in new[] { "code", "code#wrong-state", "#" + flow.State, "c
     if (!rejected) throw new Exception("Invalid callback accepted");
 }
 Console.WriteLine("Claude quota parsing, PKCE challenge and callback state checks passed.");
+void CheckAntigravity(string json, string expected)
+{
+    using var doc = JsonDocument.Parse(json);
+    var actual = AntigravityQuotaReader.Parse(doc.RootElement).Text;
+    if (actual != expected) throw new Exception($"Expected {expected}; got {actual}");
+}
+CheckAntigravity("""{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"WEEKLY","remaining_fraction":0.38699,"reset_time":"2026-12-28T00:00:00Z"},{"window":"FIVE_HOUR","remaining_fraction":0.85,"reset_time":"2026-12-22T12:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"WEEKLY","remaining_fraction":0.99,"reset_time":"2026-12-28T00:00:00Z"}]}]}}}""", "AGY  5小时 85% · 本周 38.7%");
+CheckAntigravity("""{"command":{"data":{"groups":[{"id":"partner","description":"Partner Pool","buckets":[{"id":"7d_limit","remainingFraction":1.0,"resetTime":"1970-01-01T00:00:00Z"}]}]}}}""", "AGY  本周 100%");
+CheckAntigravity("""{"command":{"data":{"groups":[]}}}""", "AGY 额度暂不可用");
+CheckAntigravity("""{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"FIVE_HOUR","remaining_fraction":-0.1},{"window":"WEEKLY","remaining_fraction":1.5}]}]}}}""", "AGY  5小时 0% · 本周 100%");
+{
+    var multi = AntigravityQuotaReader.ParseOutput("info line\n{\"command\":{\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"window\":\"5h\",\"remaining_fraction\":0.44584354758262634,\"reset_time\":\"1970-01-01T00:00:00Z\"}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"window\":\"weekly\",\"remaining_fraction\":0},{\"window\":\"5h\",\"disabled\":true,\"remaining_fraction\":1}]}]}}}");
+    if (multi.Text != "AGY  5小时 44.6%" || !multi.Detail.Contains("Gemini Models") || !multi.Detail.Contains("Claude and GPT models") || multi.Detail.Contains("1970") || multi.Detail.Contains("100%"))
+        throw new Exception($"Unexpected Antigravity multi-group detail: {multi.Text} | {multi.Detail}");
+}
+{
+    bool rejected = false;
+    try { AntigravityQuotaReader.ParseOutput("""{"status":"ERROR","response":"Not supported"}"""); } catch (InvalidOperationException) { rejected = true; }
+    if (!rejected) throw new Exception("ERROR status should throw");
+}
+Console.WriteLine("Antigravity quota parsing checks passed.");
 if (Array.IndexOf(args, "--live") >= 0)
 {
     var result = await CodexQuotaReader.ReadAsync(CancellationToken.None);
