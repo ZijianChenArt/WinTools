@@ -131,3 +131,14 @@ var saved = TaskbarFloatPlacement.ClampAnchor(600, 500, 200, 60, 0, 0, 1920, 104
 if (saved != (600, 500) || TaskbarFloatPlacement.Position(saved.CenterX, saved.BottomY, 200, 60) != (500, 440))
     throw new Exception("Valid custom floating position was reset");
 Console.WriteLine("Floating anchor persistence, hover stability, screen edges and negative-monitor checks passed.");
+
+if (!TaskbarStripPlacement.SameClusters(new[] { (0, 100), (400, 900) }, new[] { (0, 100), (400, 900) })
+    || TaskbarStripPlacement.SameClusters(new[] { (0, 100) }, new[] { (0, 101) })
+    || TaskbarStripPlacement.SameClusters(new[] { (0, 100) }, null)
+    || TaskbarStripPlacement.NextScanIntervalSeconds(0) != 3
+    || TaskbarStripPlacement.NextScanIntervalSeconds(1) != 6
+    || TaskbarStripPlacement.NextScanIntervalSeconds(2) != 12
+    || TaskbarStripPlacement.NextScanIntervalSeconds(3) != 20
+    || TaskbarStripPlacement.NextScanIntervalSeconds(10) != 20)
+    throw new Exception("Taskbar adaptive scan backoff check failed.");
+Console.WriteLine("Taskbar adaptive UIA scan backoff checks passed.");

@@ -181,7 +181,7 @@ public sealed partial class MainWindow : Window, IUiStyleShell
 
     /// <summary>关闭窗口时触发（缩小到托盘而非退出）。</summary>
     public event EventHandler? ClosedToTray;
-    public MainWindow() : this(ConfigService.Load())
+    public MainWindow() : this(SettingsService.Instance.Current)
     {
 
 

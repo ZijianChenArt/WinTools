@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
+using WinTools.Services;
 
 namespace WinTools;
 
@@ -29,7 +30,7 @@ public sealed partial class ProgramDropWindow : Window, IUiStyleShell
     private int _programCount;
     private bool _everActivated;
     private double _lastScale = 1.0;
-    private DateTime _lastConfigWriteTimeUtc = DateTime.MinValue;
+    private List<ConfigEntry>? _lastEntries;
     private bool _hasBuiltPrograms;
 
     /// <summary>拖放高亮用画刷（半透明灰，深浅主题通用）。</summary>
@@ -152,18 +153,15 @@ public sealed partial class ProgramDropWindow : Window, IUiStyleShell
     public bool RebuildPrograms()
     {
         // 配置未变化时复用已构建 UI，避免每次拖拽都重建大量控件
-        var configWriteTimeUtc = GetConfigWriteTimeUtc(ConfigService.ConfigFilePath);
-        if (_hasBuiltPrograms && configWriteTimeUtc == _lastConfigWriteTimeUtc)
+        var entries = SettingsService.Instance.Current.Entries;
+        if (_hasBuiltPrograms && ReferenceEquals(entries, _lastEntries))
             return _programCount > 0;
 
         _hasBuiltPrograms = true;
-        _lastConfigWriteTimeUtc = configWriteTimeUtc;
+        _lastEntries = entries;
 
         ProgramPanel.Children.Clear();
         _programCount = 0;
-
-        var config = ConfigService.Load();
-        var entries = config.Entries;
         if (entries == null || entries.Count == 0)
         {
             EmptyHint.Text = "尚未配置程序";
@@ -439,17 +437,5 @@ public sealed partial class ProgramDropWindow : Window, IUiStyleShell
     {
         try { return Path.GetFullPath(Environment.ExpandEnvironmentVariables(path)); }
         catch { return path; }
-    }
-
-    private static DateTime GetConfigWriteTimeUtc(string path)
-    {
-        try
-        {
-            return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
-        }
-        catch
-        {
-            return DateTime.MinValue;
-        }
     }
 }

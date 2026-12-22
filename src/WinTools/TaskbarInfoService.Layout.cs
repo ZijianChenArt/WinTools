@@ -150,11 +150,13 @@ internal sealed partial class TaskbarInfoService
     private readonly object _scanLock = new();
     private (int Left, int Right)[]? _clusters;
     private RECT _clusterBar;
+    private IntPtr _lastScanTaskbar;
     private RECT _lastScanBar;
     private DateTime _nextScan = DateTime.MinValue;
     private volatile bool _scanning;
     private volatile bool _scanSettled; // 当前任务栏尺寸下，至少完成过一次可信的扫描（或确认读不到）
     private int _emptyScans;
+    private int _stableScans;
     private bool _scanFailureLogged;
 
     private static bool SameBar(RECT a, RECT b) => a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
@@ -164,35 +166,52 @@ internal sealed partial class TaskbarInfoService
         lock (_scanLock) return _clusters != null && SameBar(_clusterBar, bar) ? _clusters : null;
     }
 
-    /// <summary>任务栏尺寸变化（分辨率、缩放）立即重扫，否则每 3 秒一次，跟上新开或关闭的应用图标。</summary>
+    /// <summary>任务栏窗口或尺寸变化立即快扫；图标簇稳定后按 3s → 6s → 12s → 20s 退避，减少空闲 UIA 开销。</summary>
     private void ScheduleScan(IntPtr taskbar, RECT bar, float scale)
     {
         if (_scanning) return;
-        var changed = !SameBar(_lastScanBar, bar);
+        var changed = taskbar != _lastScanTaskbar || !SameBar(_lastScanBar, bar);
         if (!changed && DateTime.UtcNow < _nextScan) return;
         _scanning = true;
-        if (changed) { _scanSettled = false; _emptyScans = 0; }
+        if (changed) { _scanSettled = false; _emptyScans = 0; _stableScans = 0; }
+        _lastScanTaskbar = taskbar;
         _lastScanBar = bar;
-        _nextScan = DateTime.UtcNow.AddSeconds(3);
+        _nextScan = DateTime.UtcNow.AddSeconds(TaskbarStripPlacement.NextScanIntervalSeconds(0));
         _ = Task.Run(() =>
         {
             var settledNow = false;
+            var nextSeconds = TaskbarStripPlacement.NextScanIntervalSeconds(0);
             try
             {
                 var result = ScanTaskbar(taskbar, bar, scale);
-                lock (_scanLock) { _clusters = result; _clusterBar = bar; }
+                bool unchanged;
+                lock (_scanLock)
+                {
+                    unchanged = result != null && _scanSettled && SameBar(_clusterBar, bar)
+                        && TaskbarStripPlacement.SameClusters(_clusters, result);
+                    _clusters = result;
+                    _clusterBar = bar;
+                }
                 // 登录 / 资源管理器刚重启时任务栏还没填充，UIA 可能暂时返回空；连续几次仍为空才认定读不到。
                 if (result != null || ++_emptyScans >= 3) _scanSettled = true;
                 settledNow = _scanSettled;
+                _stableScans = unchanged ? Math.Min(_stableScans + 1, 3) : 0;
+                nextSeconds = TaskbarStripPlacement.NextScanIntervalSeconds(_stableScans);
             }
             catch (Exception ex)
             {
                 lock (_scanLock) _clusters = null;
                 _scanSettled = true; // UIA 不可用：退回保守估计
                 settledNow = true;
+                _stableScans = Math.Min(_stableScans + 1, 3);
+                nextSeconds = TaskbarStripPlacement.NextScanIntervalSeconds(_stableScans);
                 if (!_scanFailureLogged) { _scanFailureLogged = true; ErrorReporter.Log("TaskbarInfo.Scan", ex); }
             }
-            finally { _scanning = false; }
+            finally
+            {
+                _nextScan = DateTime.UtcNow.AddSeconds(nextSeconds);
+                _scanning = false;
+            }
             // 扫描一结束就重排，不用等下一秒的定时器。
             if (settledNow) _dispatcher.TryEnqueue(SafeTick);
         });

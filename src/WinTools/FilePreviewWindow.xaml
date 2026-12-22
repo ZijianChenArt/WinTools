@@ -141,8 +141,8 @@
                         <TextBlock x:Name="MediaTimeText" Grid.Column="2" Text="0:00 / 0:00"
                                    Style="{StaticResource PreviewCaptionStyle}"/>
                         <Button x:Name="MuteButton" Grid.Column="3" Style="{StaticResource PreviewMediaButtonStyle}"
-                                Click="MuteButton_Click" AutomationProperties.Name="静音" ToolTipService.ToolTip="静音 / 恢复音量">
-                            <FontIcon x:Name="MuteGlyph" Glyph="&#xE767;" Style="{StaticResource PreviewMediaGlyphStyle}"/>
+                                Click="MuteButton_Click" AutomationProperties.Name="开启声音" ToolTipService.ToolTip="开启声音">
+                            <FontIcon x:Name="MuteGlyph" Glyph="&#xE74F;" Style="{StaticResource PreviewMediaGlyphStyle}"/>
                         </Button>
                         <Slider x:Name="VolumeSlider" Grid.Column="4" Width="72" Value="100" Minimum="0" Maximum="100"
                                 Style="{StaticResource PreviewMediaSliderStyle}"

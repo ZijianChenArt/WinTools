@@ -230,7 +230,7 @@ public partial class App : Application, IWindowRegistry
         _window.Activate();
         WindowHelper.UncloakWhenRendered(
             mainWindow,
-            mainWindow.InitializeDesktopCardsAfterFirstFrame);
+            () => _ = mainWindow.InitializeDesktopCardsAfterFirstFrameAsync());
 
         // WinUI Window 对象只在 UI 线程访问；后台初始化只接收稳定的 HWND 值。
         // 这也避免 .NET 10 更严格的 COM/WinRT 线程检查在启动阶段制造偶发异常。
@@ -404,7 +404,7 @@ public partial class App : Application, IWindowRegistry
         {
             if (!enabled) return;
             _perAppImeService = new PerAppImeService();
-            _perAppImeService.UpdateRules(ConfigService.Load().PerAppImeRules);
+            _perAppImeService.UpdateRules(SettingsService.Instance.Current.PerAppImeRules);
             if (_window != null)
             {
                 try { _perAppImeService.RegisterExcludedWindow(WinRT.Interop.WindowNative.GetWindowHandle(_window)); }
@@ -590,6 +590,7 @@ public partial class App : Application, IWindowRegistry
             (Current as App)?.TaskbarInfo?.Dispose();
             (Current as App)?._explorerPreviewService?.Dispose();
             (Current as App)?._clipboardHistory?.Dispose();
+            AudioDeviceKeeper.Stop();
             RestoreDesktopIcons();
             // 托盘图标由 Shell 持有，进程直接结束会在通知区域留下幽灵图标。
             try { (Current as App)?._trayIcon?.Dispose(); }

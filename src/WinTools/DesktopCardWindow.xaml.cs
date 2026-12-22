@@ -265,13 +265,15 @@ public sealed class CardItem : INotifyPropertyChanged
                     continue;
                 }
 
-                // 系统虚拟图标只能通过 PIDL 取图标，走不了下面基于路径的那套。
+                // 系统虚拟图标只能通过 PIDL / 注册表 DefaultIcon 取图标，走不了下面基于路径的那套。
                 if (DesktopShellItems.IsShellItem(request.Path))
                 {
                     var handle = DesktopShellItems.GetIconHandle(request.Path);
-                    var shellResult = new IconLoadResult(
-                        request.Path, handle != IntPtr.Zero ? ConvertIconToPng(handle) : null);
-                    IconCache[request.Path] = new CachedIcon(stamp, shellResult);
+                    var shellBytes = handle != IntPtr.Zero ? ConvertIconToPng(handle) : null;
+                    var shellResult = new IconLoadResult(request.Path, shellBytes);
+                    // 仅缓存成功取到的图标，避免启动期偶发失败把空结果永久写进缓存。
+                    if (shellBytes is { Length: > 0 })
+                        IconCache[request.Path] = new CachedIcon(stamp, shellResult);
                     request.Completion.TrySetResult(shellResult);
                     continue;
                 }
@@ -287,8 +289,11 @@ public sealed class CardItem : INotifyPropertyChanged
                 if (bytes == null && !string.Equals(resolvedPath, request.Path, StringComparison.OrdinalIgnoreCase))
                     bytes = ReadShellIconPng(request.Path);
                 var result = new IconLoadResult(resolvedPath, bytes);
-                if (IconCache.Count >= IconCacheCapacity) IconCache.Clear();
-                IconCache[request.Path] = new CachedIcon(stamp, result);
+                if (bytes is { Length: > 0 })
+                {
+                    if (IconCache.Count >= IconCacheCapacity) IconCache.Clear();
+                    IconCache[request.Path] = new CachedIcon(stamp, result);
+                }
                 request.Completion.TrySetResult(result);
             }
             catch (Exception ex)
@@ -474,6 +479,7 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
     private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 
     private const int GWL_EXSTYLE = -20;
+    private const int GWLP_HWNDPARENT = -8;
     private const long WS_EX_TOPMOST = 0x00000008;
     private const long WS_EX_TOOLWINDOW = 0x00000080;
 
@@ -767,6 +773,8 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
 
     /// <summary>绑定到某个分区：读取其托管文件夹内容（尺寸随之自适应）。位置由管理器排布。</summary>
     internal DesktopCardWindow? ItemSource { get; set; }
+    /// <summary>是否为仅用于任务栏分区库浮层的窗口（不挂桌面宿主 owner）。</summary>
+    internal bool IsLibraryCard { get; set; }
     internal List<string> SnapshotPaths() => _items.Select(item => item.Path).ToList();
 
     public void Bind(string zoneName, System.Collections.Generic.IReadOnlyList<string>? initialItems = null)
@@ -912,10 +920,32 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
         ApplyScaleAwareSize();
     }
 
+    private void AttachDesktopOwner()
+    {
+        if (IsLibraryCard) return;
+        try
+        {
+            var host = Services.DesktopIconVisibilityService.FindDesktopHostWindow();
+            if (host != IntPtr.Zero)
+                SetWindowLongPtr(_hwnd, GWLP_HWNDPARENT, host);
+        }
+        catch (Exception ex)
+        {
+            Services.ErrorReporter.Log("DesktopCard.AttachDesktopOwner", ex);
+        }
+    }
+
+    private void DetachDesktopOwner()
+    {
+        try { SetWindowLongPtr(_hwnd, GWLP_HWNDPARENT, IntPtr.Zero); }
+        catch { /* ignore */ }
+    }
+
     private void ShowWithoutActivation()
     {
         // Show() 默认会激活并抬高窗口。桌面卡片首次显示、重新开启或刷新时应留在
         // 其它应用之后；只有快捷键 / 分区库主动呼出的 TOPMOST 状态需要保留。
+        if (!IsTopmost()) AttachDesktopOwner();
         AppWindow.Show(activateWindow: false);
         if (!IsTopmost()) LowerFromFront();
     }
@@ -1013,12 +1043,20 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
     {
         ShellRoot.Opacity = 1;
         ShellRoot.RenderTransform = null;
-        FadeWindow(0, 255, OpenDurationMs, EaseOut, null);
+        if (!_animationSettings.AnimationsEnabled)
+        {
+            StopFade();
+            SetWindowAlpha(255);
+            SetLayered(false);
+            return;
+        }
+        // 从 1/255 淡入到 255：肉眼与 0 无异，但 Win32 命中测试立刻生效，用户无需等动画结束即可点击/拖动/右键。
+        FadeWindow(Math.Max((byte)1, _windowAlpha), 255, OpenDurationMs, EaseOut, null);
     }
 
-    // Win11 节奏：打开 300ms 减速曲线，关闭 200ms 加速曲线。
-    private const int OpenDurationMs = 300;
-    private const int CloseDurationMs = 200;
+    // 干脆自然的 Win11 节奏：出现 180ms 减速曲线，收起 130ms 加速曲线。
+    private const int OpenDurationMs = 180;
+    private const int CloseDurationMs = 130;
 
     /// <summary>decelerate：起步最快、末尾极缓，对应 cubic-bezier(0, 0, 0, 1) 的手感。</summary>
     private static double EaseOut(double t) => 1 - Math.Pow(1 - t, 3);
@@ -1026,60 +1064,121 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
     /// <summary>accelerate：起步缓、越到后面越快，用于收起。</summary>
     private static double EaseIn(double t) => t * t * t;
 
-    private DispatcherQueueTimer? _fadeTimer;
+    private readonly Windows.UI.ViewManagement.UISettings _animationSettings = new();
+    private readonly object _fadeGate = new();
+    private CancellationTokenSource? _fadeCts;
+    private volatile byte _windowAlpha = 255;
+    private bool _deferredClearLayered;
+
+    private void StopFade()
+    {
+        lock (_fadeGate)
+        {
+            _fadeCts?.Cancel();
+            _fadeCts?.Dispose();
+            _fadeCts = null;
+        }
+    }
+
+    private void ClearLayeredWhenSafe()
+    {
+        if (_draggingItems)
+        {
+            _deferredClearLayered = true;
+            return;
+        }
+        _deferredClearLayered = false;
+        SetLayered(false);
+    }
 
     /// <summary>
-    /// 用分层窗口 alpha 做整窗淡入淡出。动画结束后立刻摘掉 WS_EX_LAYERED，
-    /// 平时保持普通窗口，避免分层状态影响 Mica 合成与命中测试。
+    /// 用分层窗口 alpha 做整窗淡入淡出：仅在后台线程以 8ms 间隔调原生 SetLayeredWindowAttributes，
+    /// 不占 UI 线程定时器，与图标点击、拖动、右键菜单完全并行。动画结束后立刻摘掉 WS_EX_LAYERED，
+    /// 恢复原生 Mica（若此时正在拖放图标，则延迟到拖放结束后再摘，避免打断拖放）。
     /// </summary>
-    private void FadeWindow(byte from, byte to, int durationMs, Func<double, double> ease, Action? completed)
+    private void FadeWindow(byte from, byte to, int durationMs, Func<double, double> ease, Action<bool>? completed)
     {
         try
         {
-            _fadeTimer?.Stop();
-            // 分层样式只在动画期间存在：WS_EX_LAYERED 与 Mica 不能共存，常驻分层会让
-            // 卡片彻底失去材质（实测：整窗一直是纯色）。动画一结束立刻摘掉。
+            StopFade();
+            _deferredClearLayered = false;
             SetLayered(true);
             SetWindowAlpha(from);
 
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            var timer = DispatcherQueue.CreateTimer();
-            _fadeTimer = timer;
-            timer.Interval = TimeSpan.FromMilliseconds(16);
-            timer.IsRepeating = true;
-            timer.Tick += (s, _) =>
-            {
-                var progress = Math.Clamp(clock.Elapsed.TotalMilliseconds / durationMs, 0, 1);
-                SetWindowAlpha((byte)Math.Round(from + (to - from) * ease(progress)));
-                if (progress < 1) return;
+            var hwnd = _hwnd;
+            var queue = DispatcherQueue;
+            var cts = new CancellationTokenSource();
+            var token = cts.Token;
+            lock (_fadeGate) _fadeCts = cts;
 
-                s.Stop();
-                if (ReferenceEquals(_fadeTimer, s)) _fadeTimer = null;
-                // 终点不透明就立刻摘掉分层样式，把 Mica 还回来；终点全透明的收起流程
-                // 由 LowerAnimatedAsync 在降 Z 序之后再摘，避免摘掉的瞬间闪一下实体卡片。
-                if (to == 255) SetLayered(false);
-                completed?.Invoke();
-            };
-            timer.Start();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    while (!token.IsCancellationRequested)
+                    {
+                        var progress = Math.Clamp(clock.Elapsed.TotalMilliseconds / durationMs, 0, 1);
+                        var alpha = (byte)Math.Round(from + (to - from) * ease(progress));
+                        lock (_fadeGate)
+                        {
+                            if (token.IsCancellationRequested) return;
+                            if (_windowAlpha != alpha)
+                            {
+                                SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+                                _windowAlpha = alpha;
+                            }
+                        }
+                        if (progress >= 1) break;
+                        await Task.Delay(8, token).ConfigureAwait(false);
+                    }
+                    queue.TryEnqueue(() =>
+                    {
+                        lock (_fadeGate)
+                        {
+                            if (!ReferenceEquals(_fadeCts, cts)) { completed?.Invoke(false); return; }
+                            _fadeCts = null;
+                            cts.Dispose();
+                        }
+                        if (to == 255) ClearLayeredWhenSafe();
+                        completed?.Invoke(true);
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    queue.TryEnqueue(() => completed?.Invoke(false));
+                }
+                catch (Exception ex)
+                {
+                    Services.ErrorReporter.Log("DesktopCard.FadeWindow", ex);
+                    queue.TryEnqueue(() =>
+                    {
+                        StopFade();
+                        SetWindowAlpha(to);
+                        if (to == 255) ClearLayeredWhenSafe();
+                        completed?.Invoke(true);
+                    });
+                }
+            });
         }
         catch (Exception ex)
         {
             Services.ErrorReporter.Log("DesktopCard.FadeWindow", ex);
             SetWindowAlpha(255);
-            SetLayered(false);
-            completed?.Invoke();
+            ClearLayeredWhenSafe();
+            completed?.Invoke(true);
         }
     }
 
-    /// <summary>在窗口露面之前先把整窗透明度压到 0，避免解除 Cloak / 置顶时闪一帧实体窗口。</summary>
+    /// <summary>在窗口露面之前先把整窗透明度压到 1/255，避免闪一帧实体窗口同时保持可点击命中。</summary>
     private void PrepareFadeIn()
     {
         try
         {
-            _fadeTimer?.Stop();
-            _fadeTimer = null;
+            StopFade();
+            _deferredClearLayered = false;
             SetLayered(true);
-            SetWindowAlpha(0);
+            SetWindowAlpha(1);
         }
         catch (Exception ex)
         {
@@ -1114,7 +1213,11 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
         SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(updated));
     }
 
-    private void SetWindowAlpha(byte alpha) => SetLayeredWindowAttributes(_hwnd, 0, alpha, LWA_ALPHA);
+    private void SetWindowAlpha(byte alpha)
+    {
+        _windowAlpha = alpha;
+        SetLayeredWindowAttributes(_hwnd, 0, alpha, LWA_ALPHA);
+    }
 
     public void HideCard()
     {
@@ -1128,9 +1231,18 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
     {
         try
         {
-            var completion = new TaskCompletionSource();
-            FadeWindow(255, 0, CloseDurationMs, EaseIn, () => completion.TrySetResult());
-            await completion.Task;
+            if (!_animationSettings.AnimationsEnabled)
+            {
+                StopFade();
+                if (shouldHide?.Invoke() != false) AppWindow.Hide();
+                SetWindowAlpha(255);
+                SetLayered(false);
+                return;
+            }
+            var completion = new TaskCompletionSource<bool>();
+            FadeWindow(_windowAlpha, 0, CloseDurationMs, EaseIn, finished => completion.TrySetResult(finished));
+            var finished = await completion.Task;
+            if (!finished) return;
             if (shouldHide?.Invoke() != false)
                 AppWindow.Hide();
             SetWindowAlpha(255);
@@ -1154,21 +1266,26 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
     {
         try
         {
-            ShowCard();
+            // 1. 先摘除桌面宿主 owner，再置顶；绝不调用 ShowWithoutActivation()，
+            //    避免它把窗口重新挂回桌面宿主并降到 HWND_BOTTOM，造成反复置顶/置底的疯狂闪烁。
+            if (!IsLibraryCard) DetachDesktopOwner();
+            if (!AppWindow.IsVisible) AppWindow.Show(activateWindow: false);
+            if (!_hasPresentedFirstFrame)
+            {
+                _hasPresentedFirstFrame = true;
+                WindowHelper.UncloakWhenRendered(this);
+            }
+
             var flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
             SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
             if (IsTopmost()) return;
 
-            // 长时间运行后，个别卡片窗口会进入"设不上 WS_EX_TOPMOST"的状态：
-            // SetWindowPos 返回成功，扩展样式却纹丝不动，于是这张卡片永远压在别的
-            // 窗口下面，用户看到的就是"有一个分区一直不出现"。先显式退回 NOTOPMOST
-            // 再重设，必要时隐藏 / 重新显示一次窗口，能把这个状态复位。
             SetWindowPos(_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
             SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
             if (IsTopmost()) return;
 
             AppWindow.Hide();
-            ShowWithoutActivation();
+            AppWindow.Show(activateWindow: false);
             SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
             if (!IsTopmost())
             {
@@ -1207,8 +1324,8 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
 
     public void RaiseImmediately()
     {
-        _fadeTimer?.Stop();
-        _fadeTimer = null;
+        StopFade();
+        _deferredClearLayered = false;
         ShellRoot.Opacity = 1;
         ShellRoot.RenderTransform = null;
         SetWindowAlpha(255);
@@ -1216,10 +1333,75 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
         RaiseToFront();
     }
 
+    /// <summary>抬到最前并立即启动并行淡入动画（不阻塞调用方与鼠标交互）。</summary>
+    public void RaiseWithFade()
+    {
+        try
+        {
+            if (!_animationSettings.AnimationsEnabled) { RaiseImmediately(); return; }
+            PrepareFadeIn();
+            RaiseToFront();
+            PlayRevealAnimation();
+        }
+        catch { RaiseImmediately(); }
+    }
+
     internal Task WaitForLibraryIconsAsync() => Task.WhenAll((ItemSource ?? this)._iconTasks.ToArray());
     internal bool LibrarySurfaceReady { get; private set; }
     internal void MarkLibrarySurfaceReady() => LibrarySurfaceReady = true;
-    internal void ParkLibrary() => WindowHelper.SetWindowCloak(this, true);
+    internal void ParkLibrary()
+    {
+        StopFade();
+        WindowHelper.SetWindowCloak(this, true);
+        SetWindowAlpha(255);
+        SetLayered(false);
+    }
+
+    /// <summary>分区库整组解除 Cloak 并播放并行淡入动画，解除瞬间即可点击 / 拖动 / 右键。</summary>
+    internal void PlayLibraryReveal()
+    {
+        try
+        {
+            if (!_animationSettings.AnimationsEnabled)
+            {
+                StopFade();
+                SetWindowAlpha(255);
+                SetLayered(false);
+                WindowHelper.SetWindowCloak(this, false);
+                return;
+            }
+            PrepareFadeIn();
+            WindowHelper.SetWindowCloak(this, false);
+            PlayRevealAnimation();
+        }
+        catch
+        {
+            WindowHelper.SetWindowCloak(this, false);
+        }
+    }
+
+    /// <summary>分区库收起时的平滑淡出，结束后再 Cloak；若中途重新呼出则立即取消并不再 Cloak。</summary>
+    internal async Task ParkLibraryAnimatedAsync(Func<bool>? shouldPark = null)
+    {
+        try
+        {
+            if (!_animationSettings.AnimationsEnabled)
+            {
+                if (shouldPark?.Invoke() != false) ParkLibrary();
+                return;
+            }
+            var completion = new TaskCompletionSource<bool>();
+            FadeWindow(_windowAlpha, 0, CloseDurationMs, EaseIn, finished => completion.TrySetResult(finished));
+            var finished = await completion.Task;
+            if (!finished || shouldPark?.Invoke() == false) return;
+            ParkLibrary();
+        }
+        catch (Exception ex)
+        {
+            Services.ErrorReporter.Log("DesktopCard.ParkLibraryAnimated", ex);
+            if (shouldPark?.Invoke() != false) ParkLibrary();
+        }
+    }
 
     internal void PrepareGroupReveal()
     {
@@ -1251,26 +1433,38 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
         catch { RaiseToFront(); }
     }
 
-    /// <summary>把快捷键临时呼出的卡片降回其它应用之后，不关闭桌面卡片。</summary>
+    /// <summary>把快捷键 / 分区库临时呼出的卡片降回桌面层（位于应用下方、桌面壁纸上方）。</summary>
     public void LowerFromFront()
     {
         try
         {
             var flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            // 先取消 TOPMOST，再挂回桌面宿主 owner，最后置底，避免顶层状态与桌面 owner 冲突。
             SetWindowPos(_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            AttachDesktopOwner();
             SetWindowPos(_hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags);
         }
         catch { /* ignore */ }
     }
 
-    public async Task LowerAnimatedAsync(int delayMs = 0)
+    public async Task LowerAnimatedAsync(int delayMs = 0, Func<bool>? shouldLower = null)
     {
         if (delayMs > 0) await Task.Delay(delayMs);
+        if (shouldLower?.Invoke() == false) return;
         try
         {
-            var completion = new TaskCompletionSource();
-            FadeWindow(255, 0, CloseDurationMs, EaseIn, () => completion.TrySetResult());
-            await completion.Task;
+            if (!_animationSettings.AnimationsEnabled)
+            {
+                StopFade();
+                LowerFromFront();
+                SetWindowAlpha(255);
+                SetLayered(false);
+                return;
+            }
+            var completion = new TaskCompletionSource<bool>();
+            FadeWindow(_windowAlpha, 0, CloseDurationMs, EaseIn, finished => completion.TrySetResult(finished));
+            var finished = await completion.Task;
+            if (!finished || shouldLower?.Invoke() == false) return;
             // 先降 Z 序再恢复不透明：顺序反了会在动画末尾闪一下完整卡片。
             LowerFromFront();
             SetWindowAlpha(255);
@@ -1281,7 +1475,7 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
             Services.ErrorReporter.Log("DesktopCard.LowerAnimated", ex);
             SetWindowAlpha(255);
             SetLayered(false);
-            LowerFromFront();
+            if (shouldLower?.Invoke() != false) LowerFromFront();
         }
     }
 
@@ -1708,6 +1902,11 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
     private void ItemsGrid_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs e)
     {
         _draggingItems = false;
+        if (_deferredClearLayered)
+        {
+            _deferredClearLayered = false;
+            lock (_fadeGate) { if (_fadeCts == null) SetLayered(false); }
+        }
         if (e.DropResult == DataPackageOperation.Move &&
             !CardItemOrderStore.Save(_zoneName, _items.Select(item => item.Path)))
         {
@@ -1996,7 +2195,8 @@ public sealed partial class DesktopCardWindow : Window, IUiStyleShell
 
     public void Cleanup()
     {
-        try { _fadeTimer?.Stop(); _fadeTimer = null; } catch { /* ignore */ }
+        try { StopFade(); } catch { /* ignore */ }
+        DetachDesktopOwner();
         ReleaseShareHandler();
         try
         {

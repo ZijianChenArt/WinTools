@@ -88,65 +88,124 @@ internal static class DesktopShellItems
         }
     }
 
+    private static readonly object IconLock = new();
+    private const string RecycleBinClsid = "{645FF040-5081-101B-9F08-00AA002F954E}";
+
     /// <summary>取系统图标句柄。调用方负责 <c>DestroyIcon</c>（走 CardItem 里那套 PNG 转换）。</summary>
     /// <remarks>
-    /// 两条路，按顺序试：
+    /// 三条路按顺序试，并用锁串行化防止多条 STA 线程并发访问共享系统图像列表时偶发失败：
     /// 1. <c>SHGFI_PIDL | SHGFI_ICON</c> 直接要句柄；
-    /// 2. <c>SHGFI_PIDL | SHGFI_SYSICONINDEX</c> 拿系统图像列表索引，再
-    ///    <c>ImageList_GetIcon</c> 取图标——虚拟命名空间项走这条更稳。
-    ///
-    /// **不要再加 `SHGetStockIconInfo` 兜底。** 2026-09-12 之前那版就是这么干的，
-    /// 而且 SIID 给错了：控制面板写成 22（`SIID_FIND`，放大镜）、此电脑写成 15
-    /// （`SIID_SERVER`，服务器机箱）——Shell 里**根本没有**「控制面板」对应的库存图标。
-    /// 结果卡片上的控制面板变成一个放大镜，用户一眼就看出不对。
-    /// 取不到就宁可空着，也别画一个错的。
+    /// 2. <c>SHGFI_PIDL | SHGFI_SYSICONINDEX</c> + <c>ImageList_GetIcon</c>；
+    /// 3. 读取注册表 <c>Explorer\CLSID\{CLSID}\DefaultIcon</c> / <c>HKCR\CLSID\{CLSID}\DefaultIcon</c>
+    ///    并用 <c>ExtractIconEx</c> 提取系统真实注册图标（回收站按空/满区分，绝不使用错误的库存图标）。
     /// </remarks>
     public static IntPtr GetIconHandle(string parsingName)
     {
-        var pidl = IntPtr.Zero;
-        try
+        lock (IconLock)
         {
-            if (SHParseDisplayName(parsingName, IntPtr.Zero, out pidl, 0, out _) != 0 || pidl == IntPtr.Zero)
+            var pidl = IntPtr.Zero;
+            try
             {
+                if (SHParseDisplayName(parsingName, IntPtr.Zero, out pidl, 0, out _) == 0 && pidl != IntPtr.Zero)
+                {
+                    var info = new SHFILEINFO();
+                    var result = SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(),
+                        SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
+                    if (result != IntPtr.Zero && info.hIcon != IntPtr.Zero)
+                        return info.hIcon;
+
+                    // 直接取失败，改从系统图像列表取。
+                    var indexInfo = new SHFILEINFO();
+                    var imageList = SHGetFileInfo(pidl, 0, ref indexInfo, (uint)Marshal.SizeOf<SHFILEINFO>(),
+                        SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_LARGEICON);
+                    if (imageList != IntPtr.Zero)
+                    {
+                        var handle = ImageList_GetIcon(imageList, indexInfo.iIcon, ILD_TRANSPARENT);
+                        if (handle != IntPtr.Zero)
+                            return handle;
+                    }
+                }
+
+                // Shell PIDL / 系统图像列表在启动并发期偶发返回空，回退到注册表 DefaultIcon 直接提取。
+                var registered = TryGetRegisteredIconHandle(parsingName);
+                if (registered != IntPtr.Zero)
+                    return registered;
+
                 ErrorReporter.Log($"DesktopShellItems.GetIconHandle({parsingName})",
-                    new InvalidOperationException("SHParseDisplayName 失败"));
+                    new InvalidOperationException("三条路径都没取到图标，卡片将只显示文字"));
                 return IntPtr.Zero;
             }
-
-            var info = new SHFILEINFO();
-            var result = SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(),
-                SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
-            if (result != IntPtr.Zero && info.hIcon != IntPtr.Zero)
-                return info.hIcon;
-
-            // 直接取失败，改从系统图像列表取。
-            var indexInfo = new SHFILEINFO();
-            var imageList = SHGetFileInfo(pidl, 0, ref indexInfo, (uint)Marshal.SizeOf<SHFILEINFO>(),
-                SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_LARGEICON);
-            if (imageList != IntPtr.Zero)
+            catch (Exception ex)
             {
-                var handle = ImageList_GetIcon(imageList, indexInfo.iIcon, ILD_TRANSPARENT);
-                if (handle != IntPtr.Zero)
-                {
-                    ErrorReporter.Log($"DesktopShellItems.GetIconHandle({parsingName})",
-                        new InvalidOperationException($"SHGFI_ICON 没给句柄，已改用系统图像列表 index={indexInfo.iIcon}"));
-                    return handle;
-                }
+                ErrorReporter.Log($"DesktopShellItems.GetIconHandle({parsingName})", ex);
+                return IntPtr.Zero;
             }
+            finally
+            {
+                if (pidl != IntPtr.Zero) Marshal.FreeCoTaskMem(pidl);
+            }
+        }
+    }
 
-            ErrorReporter.Log($"DesktopShellItems.GetIconHandle({parsingName})",
-                new InvalidOperationException("两条路径都没取到图标，卡片将只显示文字"));
-            return IntPtr.Zero;
-        }
-        catch (Exception ex)
+    private static IntPtr TryGetRegisteredIconHandle(string parsingName)
+    {
+        if (!IsShellItem(parsingName)) return IntPtr.Zero;
+        var clsid = parsingName[2..];
+        var valueName = string.Equals(clsid, RecycleBinClsid, StringComparison.OrdinalIgnoreCase)
+            ? (IsRecycleBinFull() ? "full" : "empty")
+            : "";
+
+        foreach (var location in new[]
         {
-            ErrorReporter.Log($"DesktopShellItems.GetIconHandle({parsingName})", ex);
-            return IntPtr.Zero;
-        }
-        finally
+            ReadDefaultIconLocation(Registry.CurrentUser, $@"Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{clsid}\DefaultIcon", valueName),
+            ReadDefaultIconLocation(Registry.ClassesRoot, $@"CLSID\{clsid}\DefaultIcon", valueName),
+        })
         {
-            if (pidl != IntPtr.Zero) Marshal.FreeCoTaskMem(pidl);
+            if (string.IsNullOrWhiteSpace(location)) continue;
+            var handle = ExtractFromLocation(location);
+            if (handle != IntPtr.Zero) return handle;
         }
+        return IntPtr.Zero;
+    }
+
+    private static string? ReadDefaultIconLocation(RegistryKey root, string subKey, string preferredValueName)
+    {
+        try
+        {
+            using var key = root.OpenSubKey(subKey);
+            if (key == null) return null;
+            if (!string.IsNullOrEmpty(preferredValueName) && key.GetValue(preferredValueName) is string specific && !string.IsNullOrWhiteSpace(specific))
+                return specific;
+            return key.GetValue(null) as string;
+        }
+        catch { return null; }
+    }
+
+    private static IntPtr ExtractFromLocation(string location)
+    {
+        var raw = location.Trim();
+        var iconIndex = 0;
+        var comma = raw.LastIndexOf(',');
+        if (comma >= 0)
+        {
+            _ = int.TryParse(raw[(comma + 1)..].Trim(), out iconIndex);
+            raw = raw[..comma];
+        }
+        var path = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
+        if (string.IsNullOrWhiteSpace(path)) return IntPtr.Zero;
+        var large = new IntPtr[1];
+        var count = ExtractIconEx(path, iconIndex, large, null, 1);
+        return count > 0 ? large[0] : IntPtr.Zero;
+    }
+
+    private static bool IsRecycleBinFull()
+    {
+        try
+        {
+            var info = new SHQUERYRBINFO { cbSize = (uint)Marshal.SizeOf<SHQUERYRBINFO>() };
+            return SHQueryRecycleBin(null, ref info) == 0 && info.i64NumItems > 0;
+        }
+        catch { return false; }
     }
 
     /// <summary>打开系统图标对应的位置。</summary>
@@ -202,6 +261,21 @@ internal static class DesktopShellItems
 
     [DllImport("comctl32.dll")]
     private static extern IntPtr ImageList_GetIcon(IntPtr imageList, int index, uint flags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconEx(
+        string lpszFile, int nIconIndex, IntPtr[]? phiconLarge, IntPtr[]? phiconSmall, uint nIcons);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SHQUERYRBINFO
+    {
+        public uint cbSize;
+        public long i64Size;
+        public long i64NumItems;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHQueryRecycleBin(string? pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
 
     #endregion
 }

@@ -31,7 +31,7 @@ public sealed partial class FilePreviewWindow
                 FallbackTitle.Text = Path.GetFileName(path);
                 FallbackHint.Text = "正在准备页面预览，完成后会自动显示。";
                 ShowOnly(FallbackPanel);
-                SetPreviewBounds(520, 280);
+                SetPreviewBounds(600, 340);
                 _ = LoadFallbackIconAsync(path, token);
             }
         }
@@ -74,6 +74,6 @@ public sealed partial class FilePreviewWindow
         TextBody.Text = string.IsNullOrWhiteSpace(text) ? "此文档没有可提取的文字。" : text;
         ViewStatus.Text = status;
         ShowOnly(TextView);
-        FitTextWindow(760);
+        FitTextWindow(980);
     }
 }

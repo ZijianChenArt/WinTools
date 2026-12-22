@@ -38,10 +38,10 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     private const int MaxTextBytes = 256 * 1024;
 
     // 图片、视频、PDF按比例；文本、列表等由Presentation分部按内容测量。所有尺寸均为DIP。
-    private const double DefaultWidthDip = 640;
-    private const double DefaultHeightDip = 440;
-    private const double WebWidthDip = 1200;
-    private const double WebHeightDip = 820;
+    private const double DefaultWidthDip = 800;
+    private const double DefaultHeightDip = 560;
+    private const double WebWidthDip = 1600;
+    private const double WebHeightDip = 1040;
 
     /// <summary>内容区之外的占位：左右各12；所有信息集中在44 DIP单行标题栏。</summary>
     private const double ChromeWidthDip = 24;
@@ -140,13 +140,13 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     {
         InitializeComponent();
         _views = new UIElement[] { ImageSurface, TextView, ReadingView, ListSurface, TableSurface, PdfView, HtmlView, MediaSurface, FallbackPanel };
-        _previewAnimator = new PopupAnimator(this, 120, 80, 0, independentOpacity: true);
+        _previewAnimator = new PopupAnimator(this, 140, 90, 0, independentOpacity: true);
         _previewAnimator.Revealed += () =>
         {
             if (_pendingBounds is { } bounds && _isOpen)
             {
                 _pendingBounds = null;
-                SetPreviewBounds(bounds.Width, bounds.Height);
+                SetPreviewBounds(bounds.Width, bounds.Height, bounds.MinWidth, bounds.MinHeight);
             }
             TryStartMediaPlayback();
         };
@@ -240,6 +240,13 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
         _index = index;
         ShowLoadingShell(Path.GetFileName(paths[index]));
         var token = _loadToken;
+        if (!_revealed)
+        {
+            // 窗口仍处于 Cloak 状态：直接开始加载，省去一帧等待，尺寸和内容就绪后再一次性淡入。
+            if (!_revealScheduled) ScheduleRevealFallback(_animationVersion);
+            if (_isOpen && token == _loadToken) _ = LoadCurrentAsync();
+            return;
+        }
         WindowHelper.WhenRendered(this, () =>
         {
             if (_isOpen && token == _loadToken) _ = LoadCurrentAsync();
@@ -282,7 +289,8 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
 
     /// <summary>
     /// 把窗口放到屏幕上并获得焦点，只做窗口层面的事，不碰内容。
-    /// 窗口一旦激活即显示加载壳，文件读取不参加窗口显示调度。
+    /// 首次打开时保持 Cloak 状态直到内容与最终尺寸就绪再一次性平滑淡入，
+    /// 避免出现“先闪小加载窗 / 白窗，再突然放大”的跳变。
     /// </summary>
     private void Present()
     {
@@ -291,21 +299,21 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
             var wasOpen = _isOpen;
             if (!wasOpen)
             {
+                WindowHelper.SetWindowCloak(this, true);
                 PositionWindow();
+                _previewAnimator.Reset();
+                _userSized = false;
+                _revealed = false;
+                _revealScheduled = false;
+                _animationVersion++;
             }
 
             _isOpen = true;
             ActivateForeground();
+            KeyCatcher.Focus(FocusState.Programmatic);
 
             if (!wasOpen)
-            {
-                _previewAnimator.Reset();
-                _userSized = false;
-                _revealed = false;
-                _animationVersion++;
-            }
-            RevealWhenReady();
-            KeyCatcher.Focus(FocusState.Programmatic);
+                ScheduleRevealFallback(_animationVersion);
         }
         catch (Exception ex)
         {
@@ -374,6 +382,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
     {
         if (!_isOpen) return;
         _isOpen = false;
+        _revealScheduled = false;
         StopPreviewPan();
         _loadToken++;
         _contentCancellation.Cancel();
@@ -387,7 +396,13 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
             ReleaseContent();
             _revealed = false;
         }
-        if (immediate || !_revealed || !AnimationsEnabled) { _previewAnimator.Stop(); Finish(); _previewAnimator.Reset(); }
+        if (immediate || !_revealed || !AnimationsEnabled)
+        {
+            _previewAnimator.Stop();
+            WindowHelper.SetWindowCloak(this, true);
+            Finish();
+            _previewAnimator.Reset();
+        }
         else _previewAnimator.PlayDismiss(CurrentScale(), Finish);
     }
 
@@ -456,19 +471,30 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
 
     /// <summary>
     /// 按比例估算窗口大小，统一限制过小和过大的尺寸，保持窗口中心。
+    /// 视频与常规图片采用紧贴比例的最小宽度，避免正方形或竖屏画面两侧留黑边；
+    /// PDF / Word / PPT 文档保留更宽的最小阅读宽度。
     /// </summary>
-    private void ApplyWindowSize(double contentWidth, double contentHeight, bool upscale = false)
+    private void ApplyWindowSize(double contentWidth, double contentHeight, bool upscale = false, bool tightAspect = false, double? minWidth = null)
     {
         try
         {
+            UpdateFrameInsets();
             var scale = CurrentScale();
             // 用窗口自己所在的显示器，而不是光标所在的：切换文件时窗口不能被挪到别的屏幕上。
             var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             if (_userSized) return;
-            var chromeHeight = ChromeHeightDip + ToolbarHeight + _frameHeightDip + (_currentKind == Kind.Media ? MediaBarHeightDip : 0);
-            var size = PreviewLayoutPolicy.FitContent(contentWidth, contentHeight, ChromeWidthDip + _frameWidthDip,
-                chromeHeight, work.Width / scale, work.Height / scale, upscale);
-            SetPreviewBounds(size.Width, size.Height);
+            var mediaBarHeight = _currentKind == Kind.Media
+                ? (MediaBar.ActualHeight > 0 ? MediaBar.ActualHeight + MediaBar.Margin.Top + MediaBar.Margin.Bottom : MediaBarHeightDip)
+                : 0;
+            var pdfScrollAllowance = _currentKind is Kind.Pdf or Kind.OfficeDocument ? 16 : 0;
+            var chromeWidth = ChromeWidthDip + _frameWidthDip + pdfScrollAllowance;
+            var chromeHeight = ChromeHeightDip + ToolbarHeight + _frameHeightDip + mediaBarHeight;
+            var effectiveMinWidth = minWidth ?? (tightAspect ? PreviewLayoutPolicy.MediaMinWidth : PreviewLayoutPolicy.DefaultMinWidth);
+            var effectiveMinHeight = tightAspect ? PreviewLayoutPolicy.MediaMinHeight : PreviewLayoutPolicy.DefaultMinHeight;
+            var size = PreviewLayoutPolicy.FitContent(contentWidth, contentHeight, chromeWidth,
+                chromeHeight, work.Width / scale, work.Height / scale, upscale, tightAspect,
+                effectiveMinWidth, effectiveMinHeight);
+            SetPreviewBounds(size.Width, size.Height, effectiveMinWidth, effectiveMinHeight);
         }
         catch (Exception ex)
         {
@@ -740,7 +766,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                     TextBody.Text = structuredText;
                     _rawText = structuredText;
                     ShowOnly(TextView);
-                    FitTextWindow(860);
+                    FitTextWindow(1160);
                     break;
 
                 case Kind.Archive:
@@ -753,7 +779,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                         AudioInfo.Visibility = Visibility.Visible;
                         AudioTitle.Text = Path.GetFileNameWithoutExtension(path);
                         MediaView.Visibility = Visibility.Collapsed;
-                        SetPreviewBounds(540, 280);
+                        SetPreviewBounds(640, 320);
                     }
                     else
                     {
@@ -786,7 +812,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                     SetTextPresentation(readable, readable ? "Segoe UI" : "Consolas");
                     TextBody.Text = text;
                     ShowOnly(TextView);
-                    FitTextWindow(readable ? 720 : 860);
+                    FitTextWindow(readable ? 980 : 1160);
                     break;
 
                 default:
@@ -836,7 +862,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
             if (width > 0 && height > 0)
                 OnContentSized(_mediaLoadToken, _mediaPath, (int)width, (int)height);
             else
-                SetPreviewBounds(540, 220);
+                SetPreviewBounds(640, 320);
             ShowOnly(MediaSurface);
             RevealWhenReady();
             if (_revealed && !_previewAnimator.IsBusy) TryStartMediaPlayback();
@@ -878,7 +904,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
                 _pdfTops.Add(0);
                 _pdfHeights.Add(0);
             }
-            ApplyWindowSize(size.Width, size.Height, upscale: true);
+            ApplyWindowSize(size.Width, size.Height, upscale: true, tightAspect: false, minWidth: PreviewLayoutPolicy.DocumentMinWidth);
         }
 
         if (_preparingPdf)
@@ -1197,7 +1223,7 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
         ShowOnly(FallbackPanel);
         UpdateHeader(path);
         UpdateFooter(path);
-        SetPreviewBounds(520, 280);
+        SetPreviewBounds(600, 340);
         _ = LoadFallbackIconAsync(path, token);
     }
 
@@ -1284,7 +1310,9 @@ public sealed partial class FilePreviewWindow : Window, IUiStyleShell
             if (!_isOpen || token != _loadToken) return;
             _contentSize = (width, height);
             UpdateHeader(path);
-            ApplyWindowSize(width, height);
+            var isVideo = _currentKind == Kind.Media;
+            var isNormalImage = _currentKind == Kind.Image && Math.Max(width, height) >= 200;
+            ApplyWindowSize(width, height, upscale: isVideo || isNormalImage, tightAspect: isVideo || isNormalImage);
             FitImageSurface();
             if (ImageSurface.Visibility == Visibility.Visible) ShowOnly(ImageSurface);
             RevealWhenReady();

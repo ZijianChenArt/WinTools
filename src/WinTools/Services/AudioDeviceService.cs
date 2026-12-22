@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace WinTools.Services;
 
@@ -96,6 +97,41 @@ internal static partial class AudioDeviceService
         finally { Marshal.ReleaseComObject(policy); }
     }
 
+    internal static IDisposable? SubscribeEndpointChanges(Action onChanged)
+    {
+        var enumerator = CreateEnumerator();
+        var client = new NotificationClient(onChanged);
+        var hr = enumerator.RegisterEndpointNotificationCallback(client);
+        if (hr < 0)
+        {
+            Marshal.ReleaseComObject(enumerator);
+            Marshal.ThrowExceptionForHR(hr);
+        }
+        return new EndpointSubscription(enumerator, client);
+    }
+
+    private sealed class EndpointSubscription(IEnumerator enumerator, NotificationClient client) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            try { enumerator.UnregisterEndpointNotificationCallback(client); }
+            catch { /* Best-effort COM cleanup on shutdown. */ }
+            finally { Marshal.ReleaseComObject(enumerator); }
+        }
+    }
+
+    // Core Audio 回调线程禁止同步再入音频 COM 调用，因此仅通知上层异步防抖处理。
+    private sealed class NotificationClient(Action onChanged) : INotificationClient
+    {
+        public int OnDeviceStateChanged(string deviceId, uint newState) { onChanged(); return 0; }
+        public int OnDeviceAdded(string deviceId) { onChanged(); return 0; }
+        public int OnDeviceRemoved(string deviceId) => 0;
+        public int OnDefaultDeviceChanged(int flow, int role, string? defaultDeviceId) { onChanged(); return 0; }
+        public int OnPropertyValueChanged(string deviceId, PropertyKey key) => 0;
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct PropertyKey { public Guid Format; public uint Id; }
     [StructLayout(LayoutKind.Explicit, Size = 24)] private struct Variant
     {
@@ -110,6 +146,17 @@ internal static partial class AudioDeviceService
         [PreserveSig] int EnumAudioEndpoints(int flow, uint mask, out ICollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice device);
         [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice device);
+        [PreserveSig] int RegisterEndpointNotificationCallback(INotificationClient client);
+        [PreserveSig] int UnregisterEndpointNotificationCallback(INotificationClient client);
+    }
+    [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface INotificationClient
+    {
+        [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string deviceId, uint newState);
+        [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+        [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+        [PreserveSig] int OnDefaultDeviceChanged(int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string? defaultDeviceId);
+        [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string deviceId, PropertyKey key);
     }
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ICollection

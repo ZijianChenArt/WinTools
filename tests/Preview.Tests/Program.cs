@@ -83,15 +83,28 @@ Require(MarkdownPreviewParser.Parse("Heading\n===")[0].Kind == "heading", "Setex
 Require(MarkdownPreviewParser.Parse("first  \nsecond")[0].Text == "first\nsecond", "Markdown hard break lost");
 foreach (var work in new[] { (360d, 240d), (1536d, 824d), (2560d, 1400d) })
 {
-    var fit = PreviewLayoutPolicy.Fit(1000, 2000, work.Item1, work.Item2);
+    var fit = PreviewLayoutPolicy.Fit(10000, 10000, work.Item1, work.Item2);
     Require(fit.Width > 0 && fit.Height > 0 && fit.Width < work.Item1 && fit.Height < work.Item2, "Preview exceeds work area");
 }
 Require(PreviewLayoutPolicy.FitContent(16, 16, 24, 44, 1536, 824, false) == (600, 400),
     "Tiny image collapsed the preview window");
-Require(PreviewLayoutPolicy.FitContent(16000, 9000, 24, 44, 3840, 2160, false).Width == 1100 &&
-    PreviewLayoutPolicy.FitContent(9000, 16000, 24, 44, 3840, 2160, true).Height == 760,
-    "Large image or PDF exceeded the shared automatic window bounds");
-Require(PreviewLayoutPolicy.ListHeight(3) < 340 && PreviewLayoutPolicy.ListHeight(2000) < 620, "Small ZIP or long list height wrong");
+var largeWide = PreviewLayoutPolicy.FitContent(16000, 9000, 24, 44, 3840, 2160, false, tightAspect: true);
+var largeTall = PreviewLayoutPolicy.FitContent(9000, 16000, 24, 44, 3840, 2160, true, tightAspect: true);
+Require(largeWide.Width > 1100 && largeWide.Width < 3840 && largeTall.Height > 760 && largeTall.Height < 2160,
+    "Large image or PDF did not scale up within work area");
+// Square video should fill height up to screen bounds without adding horizontal black bars.
+var squareVideo = PreviewLayoutPolicy.FitContent(480, 480, 40, 100, 1536, 824, upscale: true, tightAspect: true);
+Require(Math.Abs((squareVideo.Width - 40) - (squareVideo.Height - 100)) < 1 && squareVideo.Height > 740 && squareVideo.Height < 824,
+    $"Square video left side bars or did not enlarge: {squareVideo}");
+// Portrait 9:16 video should keep its narrow aspect ratio instead of stretching to 600 DIP wide.
+var portraitVideo = PreviewLayoutPolicy.FitContent(1080, 1920, 40, 100, 1536, 824, upscale: true, tightAspect: true);
+Require(portraitVideo.Width < 500 && Math.Abs((portraitVideo.Width - 40) / (portraitVideo.Height - 100) - 9.0 / 16.0) < 0.01,
+    $"Portrait video left side bars: {portraitVideo}");
+// Word / PDF A4 portrait should stay comfortably wide for reading while staying inside screen bounds.
+var wordDoc = PreviewLayoutPolicy.FitContent(595, 842, 56, 52, 1536, 824, upscale: true, tightAspect: false, minWidth: PreviewLayoutPolicy.DocumentMinWidth);
+Require(wordDoc.Width >= 780 && wordDoc.Height > 740 && wordDoc.Height < 824,
+    $"Word/PDF document size wrong: {wordDoc}");
+Require(PreviewLayoutPolicy.ListHeight(3) < 340 && PreviewLayoutPolicy.ListHeight(2000) < 820, "Small ZIP or long list height wrong");
 // Compare viewport queries against a full-scan oracle across varied page sizes and gaps.
 var random = new Random(2401);
 var pageTops = new double[10_000];

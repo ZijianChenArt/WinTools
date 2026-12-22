@@ -36,4 +36,22 @@ internal static class TaskbarStripPlacement
         }
         return found;
     }
+
+    internal static bool SameClusters((int Left, int Right)[]? a, (int Left, int Right)[]? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null || a.Length != b.Length) return false;
+        for (var i = 0; i < a.Length; i++)
+            if (a[i].Left != b[i].Left || a[i].Right != b[i].Right) return false;
+        return true;
+    }
+
+    /// <summary>任务栏图标簇稳定后逐步拉长 UIA 扫描间隔，减少空闲跨进程遍历。</summary>
+    internal static int NextScanIntervalSeconds(int stableScans) => stableScans switch
+    {
+        <= 0 => 3,
+        1 => 6,
+        2 => 12,
+        _ => 20,
+    };
 }

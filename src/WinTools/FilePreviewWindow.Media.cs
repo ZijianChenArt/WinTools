@@ -26,7 +26,7 @@ public sealed partial class FilePreviewWindow
     private int _mediaLoadToken;
     private string _mediaPath = "";
     private double _mediaVolume = 1;
-    private bool _mediaMuted;
+    private bool _mediaMuted = true;
     private bool _mediaReady;
     private bool _autoPlayPending;
     private IDisposable? _ownedMediaSource;
@@ -47,7 +47,8 @@ public sealed partial class FilePreviewWindow
     {
         _mediaLoadToken = token;
         _mediaPath = path;
-        var player = new MediaPlayer { AutoPlay = false, Volume = _mediaVolume, IsMuted = _mediaMuted };
+        _mediaMuted = true;
+        var player = new MediaPlayer { AutoPlay = false, Volume = _mediaVolume, IsMuted = true };
         _mediaReady = false;
         _autoPlayPending = true;
         _previewPlayer = player;
@@ -201,7 +202,9 @@ public sealed partial class FilePreviewWindow
             PlayGlyph.Glyph = playing ? "\uE769" : "\uE768";
             AutomationProperties.SetName(PlayButton, playing ? "暂停" : "播放");
             MuteGlyph.Glyph = player.IsMuted || player.Volume == 0 ? "\uE74F" : "\uE767";
-            AutomationProperties.SetName(MuteButton, player.IsMuted ? "恢复音量" : "静音");
+            var muteLabel = player.IsMuted ? "开启声音" : "静音";
+            AutomationProperties.SetName(MuteButton, muteLabel);
+            ToolTipService.SetToolTip(MuteButton, muteLabel);
         }
         finally { _updatingMediaProgress = false; }
     }
@@ -240,7 +243,16 @@ public sealed partial class FilePreviewWindow
     private void MuteButton_Click(object sender, RoutedEventArgs e)
     {
         _mediaMuted = !_mediaMuted;
-        if (_previewPlayer is { } player) player.IsMuted = _mediaMuted;
+        if (!_mediaMuted && _mediaVolume <= 0)
+        {
+            _mediaVolume = 1;
+            VolumeSlider.Value = 100;
+        }
+        if (_previewPlayer is { } player)
+        {
+            player.Volume = _mediaVolume;
+            player.IsMuted = _mediaMuted;
+        }
         UpdateMediaProgress();
     }
 
@@ -250,7 +262,6 @@ public sealed partial class FilePreviewWindow
         if (_previewPlayer is { } player)
         {
             player.Volume = _mediaVolume;
-            player.IsMuted = _mediaMuted = false;
             UpdateMediaProgress();
         }
     }

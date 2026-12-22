@@ -48,7 +48,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>主窗口完成首帧后再导入旧数据并渐进创建桌面卡片。</summary>
-    internal async void InitializeDesktopCardsAfterFirstFrame()
+    internal async Task InitializeDesktopCardsAfterFirstFrameAsync()
     {
         if (!_config.EnableDesktopCard) return;
 
@@ -74,7 +74,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>快捷键「呼出」：把所有分区卡片抬回最前面。</summary>
-    private void RaiseDesktopCards() => EnsureDesktopCardManager().RaiseAll();
+    private void RaiseDesktopCards() => _ = EnsureDesktopCardManager().RaiseAllAsync();
     /// <summary>获取桌面卡片当前生效的快捷键（供设置页读取 / 显示）。</summary>
     private string GetDesktopCardHotkey() => _config.Hotkeys.TryGetValue(DesktopCardHotkeyKey, out var value) && !string.IsNullOrWhiteSpace(value) ? value : DesktopCardHotkeyDefault;
     internal void DesktopCard_ApplyHotkey_Click(object sender, RoutedEventArgs e)

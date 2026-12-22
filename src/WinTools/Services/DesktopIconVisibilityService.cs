@@ -52,6 +52,9 @@ internal static class DesktopIconVisibilityService
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr hwnd);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassNameW(IntPtr hwnd, StringBuilder buffer, int size);
 
@@ -133,6 +136,26 @@ internal static class DesktopIconVisibilityService
             ErrorReporter.Log("DesktopIconVisibility.SetHidden", ex);
             return false;
         }
+    }
+
+    /// <summary>
+    /// 返回托管桌面图标视图（<c>SHELLDLL_DefView</c>）的顶层宿主窗口（<c>Progman</c> 或 <c>WorkerW</c>）。
+    /// 桌面卡片将其设为窗口 owner（<c>GWLP_HWNDPARENT</c>）后，Win+D / 三指下滑「显示桌面」时卡片会
+    /// 随桌面宿主一起保持可见；三指上滑恢复应用时则自动留在桌面层、不再反过来叠到应用窗口上面。
+    /// </summary>
+    internal static IntPtr FindDesktopHostWindow()
+    {
+        try
+        {
+            var view = FindDefView();
+            if (view != IntPtr.Zero)
+            {
+                var parent = GetParent(view);
+                if (parent != IntPtr.Zero) return parent;
+            }
+            return FindWindowW("Progman", null);
+        }
+        catch { return IntPtr.Zero; }
     }
 
     private static IntPtr FindDefView()

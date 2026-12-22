@@ -27,10 +27,11 @@ public sealed partial class FilePreviewWindow
     private CancellationTokenSource _contentCancellation = new();
     private int _animationVersion;
     private bool _revealed;
+    private bool _revealScheduled;
     private bool _userSized;
     private int _automaticWidth, _automaticHeight;
     private double _frameWidthDip = 16, _frameHeightDip = 16;
-    private (double Width, double Height)? _pendingBounds;
+    private (double Width, double Height, double MinWidth, double MinHeight)? _pendingBounds;
     private string _rawText = "";
     private IReadOnlyList<MarkdownPreviewBlock>? _markdownBlocks;
     private IReadOnlyList<PreviewTable> _workbook = Array.Empty<PreviewTable>();
@@ -92,29 +93,29 @@ public sealed partial class FilePreviewWindow
         SourceButton.Content = "源码";
         WrapButton.Content = "自动换行";
         var kind = _currentKind;
-        var width = 540d;
-        var height = 300d;
+        var width = 600d;
+        var height = 340d;
         switch (kind)
         {
             case Kind.Image: case Kind.Pdf: case Kind.OfficeDocument:
-                width = 720; height = 560; break;
+                width = 960; height = 720; break;
             case Kind.Html: case Kind.Model: width = WebWidthDip; height = WebHeightDip; break;
             case Kind.Text:
                 SourceButton.Visibility = IsMarkdown(path) ? Visibility.Visible : Visibility.Collapsed;
                 WrapButton.Visibility = IsMarkdown(path) ? Visibility.Collapsed : Visibility.Visible;
-                width = IsReadableText(path) ? 760 : 860; height = 420; break;
+                width = IsReadableText(path) ? 980 : 1160; height = 640; break;
             case Kind.StructuredText:
                 WrapButton.Visibility = Path.GetExtension(path).ToLowerInvariant() is ".json" or ".xml" ? Visibility.Visible : Visibility.Collapsed;
-                width = 860; height = 420; break;
+                width = 1160; height = 640; break;
             case Kind.OfficeText:
-                width = path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ? 900 : 760; height = 440; break;
+                width = path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ? 1200 : 980; height = 640; break;
             case Kind.Archive:
                 ListUpButton.Visibility = Visibility.Visible;
                 ListUpButton.IsEnabled = false;
-                width = 620; height = 320; break;
-            case Kind.Folder: width = 640; height = 440; break;
+                width = 780; height = 520; break;
+            case Kind.Folder: width = 720; height = 480; break;
             case Kind.Media:
-                width = IsAudio(path) ? 540 : 760; height = IsAudio(path) ? 220 : 520; break;
+                width = IsAudio(path) ? 640 : 960; height = IsAudio(path) ? 320 : 640; break;
         }
         PreviewToolbar.Visibility = kind is Kind.Text or Kind.StructuredText or Kind.OfficeText or Kind.Archive
             ? Visibility.Visible : Visibility.Collapsed;
@@ -141,7 +142,7 @@ public sealed partial class FilePreviewWindow
         FallbackHint.Text = "正在计算文件夹大小…";
         PreviewToolbar.Visibility = Visibility.Collapsed;
         ShowOnly(FallbackPanel);
-        SetPreviewBounds(640, 440);
+        SetPreviewBounds(720, 480);
         _ = LoadFallbackIconAsync(path, token);
         _ = LoadFolderStatsAsync(path, token, _contentCancellation.Token);
     }
@@ -164,13 +165,15 @@ public sealed partial class FilePreviewWindow
         }
     }
 
-    private void SetPreviewBounds(double width, double height)
+    private void SetPreviewBounds(double width, double height,
+        double minWidth = PreviewLayoutPolicy.DefaultMinWidth, double minHeight = PreviewLayoutPolicy.DefaultMinHeight)
     {
         if (_userSized || !_isOpen) return;
-        if (_previewAnimator.IsBusy) { _pendingBounds = (width, height); return; }
+        // 窗口已揭示且正在淡入/淡出时合并待应用尺寸；仍在 Cloak 预备期则立即调整到最终尺寸。
+        if (_revealed && _previewAnimator.IsBusy) { _pendingBounds = (width, height, minWidth, minHeight); return; }
         var scale = CurrentScale();
         var work = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
-        var fit = PreviewLayoutPolicy.Fit(width, height, work.Width / scale, work.Height / scale);
+        var fit = PreviewLayoutPolicy.Fit(width, height, work.Width / scale, work.Height / scale, minWidth, minHeight);
         var pixelWidth = (int)Math.Round(fit.Width * scale);
         var pixelHeight = (int)Math.Round(fit.Height * scale);
         var old = AppWindow.Size;
@@ -201,20 +204,56 @@ public sealed partial class FilePreviewWindow
 
     private void FitTextWindow(double preferred)
     {
+        UpdateFrameInsets();
         var width = MeasureWidth(preferred);
         TextBody.Measure(new Size(Math.Max(1, width - ChromeWidthDip - _frameWidthDip - 2), double.PositiveInfinity));
         var scrollAllowance = TextBody.TextWrapping == TextWrapping.NoWrap ? 16 : 0;
-        SetPreviewBounds(width, Math.Min(760, TextBody.DesiredSize.Height + ChromeHeightDip + ToolbarHeight + _frameHeightDip + scrollAllowance + 4));
+        SetPreviewBounds(width, TextBody.DesiredSize.Height + ChromeHeightDip + ToolbarHeight + _frameHeightDip + scrollAllowance + 4);
         WrapButton.Content = TextBody.TextWrapping == TextWrapping.Wrap ? "取消换行" : "自动换行";
         if (TextBody.Text.Length == 0) { TextBody.Text = "此文件为空。"; ViewStatus.Text = "空文件"; }
     }
 
+    /// <summary>
+    /// 慢速文件（如首次 Office 转换、大模型）兜底：超过 220ms 仍未就绪且已拿到文件路径时，
+    /// 平滑淡入加载壳，避免用户误以为空格没有响应；仍处于 pending 选区读取时继续等待，避免闪退小窗。
+    /// </summary>
+    private async void ScheduleRevealFallback(int version)
+    {
+        try
+        {
+            await Task.Delay(220);
+            if (!_isOpen || _revealed || _revealScheduled || version != _animationVersion) return;
+            if (IsPending) return;
+            RevealWhenReady();
+        }
+        catch { /* ignore */ }
+    }
+
     private void RevealWhenReady()
     {
-        if (!_isOpen || _revealed) return;
-        WindowHelper.SetWindowCloak(this, false);
-        _revealed = true;
-        TryStartMediaPlayback();
+        if (!_isOpen || _revealed || _revealScheduled) return;
+        _revealScheduled = true;
+        var version = _animationVersion;
+        if (!AnimationsEnabled)
+        {
+            _revealed = true;
+            _revealScheduled = false;
+            _previewAnimator.Reset();
+            WindowHelper.SetWindowCloak(this, false);
+            TryStartMediaPlayback();
+            return;
+        }
+        // 在 Cloak 状态下以 1/255 预备分层表面并等 2 帧完成首帧绘制，再解除 Cloak 并平滑淡入。
+        // 1/255 对肉眼几乎不可见但保持窗口可命中，避免首帧白闪与点击穿透。
+        _previewAnimator.PrepareReveal(AppWindow.Position.Y, CurrentScale(), initialAlpha: 1);
+        WindowHelper.WhenRendered(this, () =>
+        {
+            if (!_isOpen || _revealed || version != _animationVersion) return;
+            _revealed = true;
+            _revealScheduled = false;
+            WindowHelper.SetWindowCloak(this, false);
+            _previewAnimator.PlayReveal();
+        }, framesToWait: 2);
     }
 
     private void UpdateShortcutHints()
@@ -353,7 +392,7 @@ public sealed partial class FilePreviewWindow
         SetTextPresentation(true, "Cascadia Mono");
         WrapButton.Visibility = Visibility.Visible; PreviewToolbar.Visibility = Visibility.Visible;
         ViewStatus.Text = status; ToolTipService.SetToolTip(ViewStatus, status);
-        ShowOnly(TextView); FitTextWindow(860);
+        ShowOnly(TextView); FitTextWindow(1160);
     }
 
     private void RenderMarkdown(IReadOnlyList<MarkdownPreviewBlock> blocks)
@@ -410,9 +449,9 @@ public sealed partial class FilePreviewWindow
         SourceButton.Visibility = Visibility.Visible; SourceButton.Content = "源码"; WrapButton.Visibility = Visibility.Collapsed;
         ViewStatus.Text = "Markdown 阅读";
         ShowOnly(ReadingView);
-        var width = MeasureWidth(780);
+        var width = MeasureWidth(1040);
         ReadingBody.Measure(new Size(Math.Max(1, width - ChromeWidthDip - _frameWidthDip - 2), double.PositiveInfinity));
-        SetPreviewBounds(width, Math.Min(760, ReadingBody.DesiredSize.Height + ChromeHeightDip + ToolbarHeight + _frameHeightDip + 4));
+        SetPreviewBounds(width, ReadingBody.DesiredSize.Height + ChromeHeightDip + ToolbarHeight + _frameHeightDip + 4);
     }
 
     private static readonly Regex InlineMarkdown = new(@"(`+)(.+?)\1|\*\*(.+?)\*\*|__(.+?)__|\*([^*\n]+)\*|(?<image>!)?\[([^\]\n]+)\]\(([^)\s]+)\)", RegexOptions.None, TimeSpan.FromMilliseconds(100));
@@ -529,7 +568,7 @@ public sealed partial class FilePreviewWindow
         ViewStatus.Text = $"{table.Name} · {table.Rows.Count} 行 × {(table.Rows.Count == 0 ? 0 : count)} 列" + (table.Truncated ? " · 仅显示前一部分" : "");
         ToolTipService.SetToolTip(ViewStatus, ViewStatus.Text + "\n显示单元格已有值，不计算公式或还原格式。");
         ShowOnly(TableSurface);
-        SetPreviewBounds(Math.Clamp(TableGrid.Width + ChromeWidthDip + _frameWidthDip, 620, 1000), PreviewLayoutPolicy.ListHeight(table.Rows.Count, ChromeHeightDip + ToolbarHeight + _frameHeightDip));
+        SetPreviewBounds(Math.Clamp(TableGrid.Width + ChromeWidthDip + _frameWidthDip, 760, 1480), PreviewLayoutPolicy.ListHeight(table.Rows.Count, ChromeHeightDip + ToolbarHeight + _frameHeightDip));
         EntryEmpty.Visibility = Visibility.Collapsed;
     }
 
@@ -566,7 +605,7 @@ public sealed partial class FilePreviewWindow
         ViewStatus.Text = $"{name} · {entries.Count} 项" + (limited ? " · 仅显示前一部分" : "");
         ToolTipService.SetToolTip(ViewStatus, ViewStatus.Text + "\n点击文件夹查看内容；预览不会解压或执行文件。");
         ShowOnly(ListSurface);
-        SetPreviewBounds(620, PreviewLayoutPolicy.ListHeight(entries.Count, ChromeHeightDip + ToolbarHeight + _frameHeightDip));
+        SetPreviewBounds(780, PreviewLayoutPolicy.ListHeight(entries.Count, ChromeHeightDip + ToolbarHeight + _frameHeightDip));
     }
 
     private void EntryList_ItemClick(object sender, ItemClickEventArgs e)

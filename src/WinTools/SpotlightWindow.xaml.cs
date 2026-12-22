@@ -103,6 +103,9 @@ public sealed partial class SpotlightWindow : Window, IUiStyleShell
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
     private readonly ObservableCollection<SpotlightItem> _items = new();
+    private readonly Dictionary<AppEntry, SpotlightItem> _itemCache = new();
+    private IReadOnlyList<AppEntry>? _cachedSnapshot;
+    private int _queryVersion;
 
     private bool _everActivated;
     private bool _isVisible;
@@ -236,6 +239,7 @@ public sealed partial class SpotlightWindow : Window, IUiStyleShell
     public void HideWindow()
     {
         _isVisible = false;
+        _queryVersion++;
         try { AppWindow.Hide(); }
         catch (Exception ex) { ErrorReporter.Log("SpotlightWindow.HideWindow", ex); }
     }
@@ -344,22 +348,31 @@ public sealed partial class SpotlightWindow : Window, IUiStyleShell
 
     private void ApplyQuery(string query)
     {
+        var version = ++_queryVersion;
         var entries = AppSearchIndex.Snapshot;
-        var matches = AppSearchIndex.Search(entries, query, MaxResults);
+        if (!ReferenceEquals(_cachedSnapshot, entries))
+        {
+            _itemCache.Clear();
+            _cachedSnapshot = entries;
+        }
 
-        _items.Clear();
+        var matches = AppSearchIndex.Search(entries, query, MaxResults);
+        var nextItems = new List<SpotlightItem>(matches.Count + 1);
         foreach (var entry in matches)
         {
-            var item = new SpotlightItem(entry);
-            _items.Add(item);
-            _ = item.LoadIconAsync();
+            if (!_itemCache.TryGetValue(entry, out var item))
+            {
+                item = new SpotlightItem(entry);
+                _itemCache[entry] = item;
+            }
+            nextItems.Add(item);
         }
 
         // 没有命中时给一条“直接执行输入内容”的兜底，等价于运行对话框。
         var trimmed = (query ?? "").Trim();
-        if (_items.Count == 0 && trimmed.Length > 0)
+        if (nextItems.Count == 0 && trimmed.Length > 0)
         {
-            _items.Add(new SpotlightItem(new AppEntry
+            nextItems.Add(new SpotlightItem(new AppEntry
             {
                 Name = $"运行 “{trimmed}”",
                 Subtitle = "没有匹配的应用程序，按 Enter 直接执行",
@@ -368,11 +381,49 @@ public sealed partial class SpotlightWindow : Window, IUiStyleShell
             }));
         }
 
+        if (!SameResultList(_items, nextItems))
+        {
+            _items.Clear();
+            foreach (var item in nextItems) _items.Add(item);
+        }
+
         var hasItems = _items.Count > 0;
         Separator.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
         FooterRow.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
-        ResultList.SelectedIndex = hasItems ? 0 : -1;
+        if (hasItems && ResultList.SelectedIndex < 0) ResultList.SelectedIndex = 0;
+        else if (hasItems) ResultList.SelectedIndex = 0;
+        else ResultList.SelectedIndex = -1;
         ResizeToContent();
+        _ = LoadResultIconsAsync(nextItems, version);
+    }
+
+    private static bool SameResultList(ObservableCollection<SpotlightItem> current, List<SpotlightItem> next)
+    {
+        if (current.Count != next.Count) return false;
+        for (var i = 0; i < current.Count; i++)
+        {
+            if (!ReferenceEquals(current[i], next[i])
+                && !string.Equals(current[i].Entry.Target, next[i].Entry.Target, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private async Task LoadResultIconsAsync(List<SpotlightItem> items, int version)
+    {
+        var visibleCount = Math.Min(items.Count, MaxVisibleItems);
+        for (var i = 0; i < visibleCount; i++)
+        {
+            if (!_isVisible || version != _queryVersion) return;
+            if (items[i].Icon == null) _ = items[i].LoadIconAsync();
+        }
+        if (items.Count <= visibleCount) return;
+        await Task.Yield();
+        for (var i = visibleCount; i < items.Count; i++)
+        {
+            if (!_isVisible || version != _queryVersion) return;
+            if (items[i].Icon == null) _ = items[i].LoadIconAsync();
+        }
     }
 
     private void QueryBox_KeyDown(object sender, KeyRoutedEventArgs e)

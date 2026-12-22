@@ -336,7 +336,7 @@ public sealed class DesktopCardManager : IDisposable
             }
 
             if (newWindowBudget-- <= 0) continue;
-            var card = new DesktopCardWindow();
+            var card = new DesktopCardWindow { IsLibraryCard = _sourceManager != null };
             card.ItemSource = _sourceManager != null && _sourceManager._cards.TryGetValue(zone.Name, out var source)
                 ? source : null;
             App.TraceStartup($"Cards: 窗口构造完成 [{zone.Name}]");
@@ -712,7 +712,7 @@ public sealed class DesktopCardManager : IDisposable
     /// <summary>
     /// 无论当前是否在桌面，第一次按下都呼到最前，第二次按下降回后台。
     /// </summary>
-    public async void RaiseAll()
+    public async Task RaiseAllAsync()
     {
         if (_hotkeyAnimating) return;
         _hotkeyAnimating = true;
@@ -741,6 +741,10 @@ public sealed class DesktopCardManager : IDisposable
             _ = ClickedOutsideCards();
             _foregroundWatchTimer.Start();
         }
+        catch (Exception ex)
+        {
+            ErrorReporter.Log("DesktopCardManager.RaiseAll", ex);
+        }
         finally
         {
             _hotkeyAnimating = false;
@@ -748,7 +752,7 @@ public sealed class DesktopCardManager : IDisposable
     }
 
     /// <summary>
-    /// 只呼出、不收起：托盘菜单「显示桌面分区」用。与 <see cref="RaiseAll"/> 的区别是
+    /// 只呼出、不收起：托盘菜单「显示桌面分区」用。与 <see cref="RaiseAllAsync"/> 的区别是
     /// 卡片已经在最前时什么都不做，而不是像快捷键那样第二次按下就降回后台。
     /// </summary>
     public void ShowAll(bool fromLeft = false)
@@ -757,7 +761,7 @@ public sealed class DesktopCardManager : IDisposable
         if (_hotkeyAnimating) return;
         if (_enabled && _raisedByHotkey) return;
         if (fromLeft) { RaiseDesktopCardsAsLibrary(); return; }
-        RaiseAll();
+        _ = RaiseAllAsync();
     }
 
     internal void ToggleLibrary()
@@ -767,11 +771,12 @@ public sealed class DesktopCardManager : IDisposable
         if (library?._enabled == true)
         {
             library._enabled = false;
-            ++library._enabledTransitionVersion;
+            var version = ++library._enabledTransitionVersion;
             library._layoutTimer.Stop();
             library.ClearRaisedState();
             library.ClearAllSelections();
-            foreach (var card in library._cards.Values) card.ParkLibrary();
+            foreach (var card in library._cards.Values)
+                _ = card.ParkLibraryAnimatedAsync(() => !library._enabled && version == library._enabledTransitionVersion);
             return;
         }
         if (LibraryReusesDesktopCards) { ToggleDesktopCardsAsLibrary(); return; }
@@ -788,7 +793,7 @@ public sealed class DesktopCardManager : IDisposable
     private bool LibraryReusesDesktopCards => _sourceManager == null && _enabled
         && SettingsService.Instance.Current.DesktopCardAlignment == "left";
 
-    /// <summary>靠左时的分区库入口：和原来的左侧浮层一样直接显示、直接收起，不播放过渡动画。</summary>
+    /// <summary>靠左时的分区库入口：并行淡入 / 淡出，无需等动画结束即可交互。</summary>
     private void ToggleDesktopCardsAsLibrary()
     {
         if (_hotkeyAnimating) return;
@@ -798,16 +803,19 @@ public sealed class DesktopCardManager : IDisposable
 
     private void RaiseDesktopCardsAsLibrary()
     {
-        foreach (var card in _cards.Values) card.RaiseImmediately();
+        ++_enabledTransitionVersion;
+        foreach (var card in _cards.Values) card.RaiseWithFade();
         _raisedAsLibrary = true;
         MarkRaisedFromCurrentForeground();
     }
 
     private void LowerDesktopCardsNow()
     {
+        var version = ++_enabledTransitionVersion;
         ClearAllSelections();
-        foreach (var card in _cards.Values) card.LowerFromFront();
         ClearRaisedState();
+        foreach (var card in _cards.Values)
+            _ = card.LowerAnimatedAsync(shouldLower: () => !_raisedByHotkey && version == _enabledTransitionVersion);
     }
 
     /// <summary>设置页改了靠左 / 靠右：重排卡片，并按新位置决定分区库要不要另备一组窗口。</summary>
@@ -926,7 +934,7 @@ public sealed class DesktopCardManager : IDisposable
         foreach (var card in cards) card.PrepareGroupReveal();
         if (alreadyRendered)
         {
-            foreach (var card in cards) WindowHelper.SetWindowCloak(card, false);
+            foreach (var card in cards) card.PlayLibraryReveal();
             return;
         }
         var ready = new TaskCompletionSource();
@@ -939,7 +947,7 @@ public sealed class DesktopCardManager : IDisposable
                     if (_cards.TryGetValue(card.ZoneName, out var current) && ReferenceEquals(card, current))
                     {
                         card.MarkLibrarySurfaceReady();
-                        WindowHelper.SetWindowCloak(card, false);
+                        card.PlayLibraryReveal();
                     }
             }
             finally { ready.TrySetResult(); }
@@ -1127,11 +1135,17 @@ public sealed class DesktopCardManager : IDisposable
         if (_sourceManager != null)
         {
             _enabled = false;
-            ++_enabledTransitionVersion;
+            var version = ++_enabledTransitionVersion;
             _layoutTimer.Stop();
-            foreach (var card in cards) card.ParkLibrary();
+            await Task.WhenAll(cards.Select(card => card.ParkLibraryAnimatedAsync(
+                () => !_enabled && version == _enabledTransitionVersion)));
         }
-        else await Task.WhenAll(cards.Select(card => card.LowerAnimatedAsync()));
+        else
+        {
+            var version = ++_enabledTransitionVersion;
+            await Task.WhenAll(cards.Select(card => card.LowerAnimatedAsync(
+                shouldLower: () => version == _enabledTransitionVersion)));
+        }
     }
 
     public void HideAll()

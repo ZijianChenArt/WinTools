@@ -24,6 +24,11 @@ for (var flow = 0; flow < 2; flow++)
     }
     Console.WriteLine($"{(flow == 0 ? "Output" : "Input")}: {group.Count} active devices, {group.Count(device => device.Default)} default.");
 }
+using (var subscription = AudioDeviceService.SubscribeEndpointChanges(() => { }))
+{
+    if (subscription == null) throw new Exception("Endpoint notification subscription returned null.");
+}
+Console.WriteLine("Core Audio endpoint notification subscribe/unsubscribe passed.");
 var policy = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9"))!)!;
 var unknown = Marshal.GetIUnknownForObject(policy);
 try
